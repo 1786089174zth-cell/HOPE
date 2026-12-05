@@ -1,0 +1,149 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4090 24 GiB",
+  "baseline_git_commit": "9bacf3acbf2a3f487600a765931482267f351f84",
+  "configuration": {
+    "num_envs": 6144,
+    "device": "cuda:0",
+    "seed": 17,
+    "actor_architecture": "dual_body_mlp_causal_v2",
+    "buffer_steps": 640,
+    "frames": 10,
+    "amp": false,
+    "utd": 0.4
+  },
+  "policy_batch": 1024,
+  "horizon": 32,
+  "causal_contract_sha256": "2f5fcbfd752ba85b222ab20cfa0b30602c8d52a1dd4ffc981106dca1f39bc675",
+  "comparison": {
+    "wm_only_iterations": 0,
+    "log_interval": 1,
+    "profile": true,
+    "stages_synchronized": true,
+    "iterations_include_logging": true,
+    "measurements": {
+      "baseline_eager": {
+        "samples": 3,
+        "logged_iterations": [
+          4,
+          5,
+          6
+        ],
+        "median_iteration_s": 14.014806046005106,
+        "median_collect_s": 0.2859934619991691,
+        "median_world_model_s": 0.4867523720022291,
+        "median_policy_s": 13.212147854996147,
+        "world_model_graph": false,
+        "policy_graph": false
+      },
+      "optimized_eager": {
+        "samples": 3,
+        "logged_iterations": [
+          4,
+          5,
+          6
+        ],
+        "median_iteration_s": 4.374749413000245,
+        "median_collect_s": 0.1980630239995662,
+        "median_world_model_s": 0.467230969996308,
+        "median_policy_s": 3.6795962439937284,
+        "world_model_graph": false,
+        "policy_graph": false
+      },
+      "optimized_cuda_graph": {
+        "samples": 3,
+        "logged_iterations": [
+          4,
+          5,
+          6
+        ],
+        "median_iteration_s": 0.9684409370020148,
+        "median_collect_s": 0.19598285700340057,
+        "median_world_model_s": 0.1750161969976034,
+        "median_policy_s": 0.5663050590010243,
+        "world_model_graph": true,
+        "policy_graph": true
+      }
+    }
+  },
+  "production_recipe_check": {
+    "run_length": 262,
+    "wm_only_iterations": 200,
+    "final_checkpoint_iteration": 262,
+    "env_steps": 719,
+    "log_interval": 5,
+    "stable": {
+      "samples": 11,
+      "logged_iterations": [
+        210,
+        215,
+        220,
+        225,
+        230,
+        235,
+        240,
+        245,
+        250,
+        255,
+        260
+      ],
+      "median_iteration_s": 0.9880558408010983,
+      "median_collect_s": 0.1964510980033083,
+      "median_world_model_s": 0.17449708299682243,
+      "median_policy_s": 0.5677639360001194,
+      "world_model_graph": true,
+      "policy_graph": true
+    },
+    "process_gpu_mib_peak_sampled_every_2s": 19238,
+    "finite_checkpoint_groups": [
+      "actor",
+      "actor_ema",
+      "critic",
+      "dynamics"
+    ]
+  },
+  "same_batch_parity": {
+    "batch": 64,
+    "horizon": 8,
+    "network_hidden_sizes": {
+      "actor": [
+        128,
+        64
+      ],
+      "dynamics": [
+        128,
+        64
+      ],
+      "critic": [
+        64
+      ]
+    },
+    "fixture": "Seed 27; common actor weights, RNG and replay observations; targeted physical crossings in scored states",
+    "original_physical_hit_events": 490,
+    "team_return": {
+      "max_abs_diff": 3.5762786865234375e-07,
+      "reference_abs_max": 1.8208703994750977
+    },
+    "critic_step_reward": {
+      "max_abs_diff": 2.9802322387695312e-08,
+      "reference_abs_max": 0.2833549976348877
+    },
+    "upper_grad": {
+      "max_abs_diff": 2.4586915969848633e-06,
+      "reference_abs_max": 0.17046311497688293
+    },
+    "lower_grad": {
+      "max_abs_diff": 2.3469328880310059e-07,
+      "reference_abs_max": 0.3473540246486664
+    }
+  },
+  "regression_suite": {
+    "result": "5 failed, 101 passed, 1 skipped, 7 warnings in 21.31s",
+    "unchanged_failures": [
+      "tests/test_analytic.py::test_resume_restores_cumulative_env_steps",
+      "tests/test_logging.py::test_remote_names_preserve_event_denominators_and_episode_semantics",
+      "tests/test_logging.py::test_one_log_per_iteration_has_explicit_axis_and_does_not_upload_checkpoints",
+      "tests/test_logging.py::test_existing_full_task_row_is_not_silently_trimmed_by_ppo_profile",
+      "tests/test_logging.py::test_sdk_history_cannot_overwrite_final_checkpoint_summary"
+    ]
+  }
+}

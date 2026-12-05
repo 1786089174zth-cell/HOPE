@@ -696,6 +696,30 @@ def flight_landing(p0, v, w, table_z=0.78, steps=36, dt=0.03, drag=0.12453915600
     return xy
 
 
+def _masked_landing(point, velocity, spin, active, *, check_net):
+    """Integrate only active launches. Inactive rows have zero derivative."""
+    magnus = 0.003992791 if check_net else 0.00379260504480258
+    if point.is_cuda and point.dtype == torch.float32:
+        from .return_flight import MaskedLanding
+
+        result = MaskedLanding.apply(point.contiguous(), velocity.contiguous(), spin.contiguous(), active, magnus, check_net)
+        return result[:, :2], result[:, 2], result[:, 3] > 0
+
+    rows = active.nonzero().flatten()
+    zero = (point[:, :1] + velocity[:, :1] + spin[:, :1]) * 0
+    xy = zero.expand(-1, 2)
+    clearance = point.new_full((len(point),), -1.)
+    landed = torch.zeros_like(active)
+    if len(rows):
+        inputs = (point[rows], velocity[rows], spin[rows])
+        landing, height, arrived = flight_landing(*inputs, magnus=magnus, net_x=1.95)
+        if check_net:
+            clearance = clearance.index_copy(0, rows, height)
+        landed = landed.index_copy(0, rows, arrived)
+        xy = xy.index_copy(0, rows, landing)
+    return xy, clearance, landed
+
+
 def contacted_return(ball, incoming, spin, tts, previous, current, dt):
     """Swept disc contact within one control step and its PPQ004 outgoing flight.
     A smooth legal-landing margin supplies gradient only after a physical face crossing.
@@ -723,7 +747,7 @@ def contacted_return(ball, incoming, spin, tts, previous, current, dt):
     surface = torch.lerp(previous[1],rv,alpha) + torch.cross(omega,tangent,dim=-1)
     vo, wo = paddle_contact(incoming+accel*(age-dt+alpha*dt),surface,normal,spin,with_spin=True)
     net = .58+1.37
-    xy, clearance, landed = flight_landing(point,vo,wo,magnus=.003992791,net_x=net)
+    xy, clearance, landed = _masked_landing(point, vo, wo, hit, check_net=True)
     margin = torch.minimum(torch.minimum(xy[:,0]-net,net+1.37-xy[:,0]),.7625-(xy[:,1]+.34).abs())
     quality = torch.sigmoid(clearance/.025) * torch.sigmoid(margin/.04) * landed
     legal = hit & landed & (clearance>0) & (margin>0)
@@ -1875,13 +1899,14 @@ class FourStrokeTask:
         return tuple(x.reshape(*ref.shape[:-1], *x.shape[1:]) for x in flat)
 
     def reward(self, s, a, a_prev, tape, detail=False, ref_bodies=None, a_prev2=None, s_prev=None, q_exec=None,
-               body_joints=None):
+               body_joints=None, contact_window=None):
         """Reward of reaching ``s`` with action ``a`` under the tape of the reached tick (dt-scaled).
         ``a_prev2`` is the action before ``a_prev``; without it the second-difference term is zero.
         ``s_prev`` and ``q_exec`` are the state the tick started from and the PD target it ran with: the torque
         the command asked for (``torque_limit``); without them that term is zero.
         For actor training, body_joints=(upper, lower) also returns the two local
-        contributions in timestep units. The team total always includes every term once."""
+        contributions in timestep units. During six-stroke imagination contact_window collects racket
+        states so window_contact_reward can add the physical return to every team reward in one pass."""
         cfg, ref = self.cfg, tape["ref"]
         bodies = self.kin(s)
         if ref_bodies is None:
@@ -1997,7 +2022,13 @@ class FourStrokeTask:
         terms["return_velocity"] = cfg.return_velocity * gate * k(out_err, cfg.return_velocity_std, cfg.return_velocity_fine_std)
         if cfg.landing > 0 or detail:
             # Both balls leave from the commanded strike point: where the racket is is the position terms' business.
-            both = flight_landing(torch.cat((tape["tpos"], tape["tpos"])), torch.cat((v_exe, v_cmd)), torch.cat((w_exe, w_cmd)))
+            launches = (torch.cat((tape["tpos"], tape["tpos"])), torch.cat((v_exe, v_cmd)), torch.cat((w_exe, w_cmd)))
+            if self.mixed_six:
+                # Detailed collection exposes errors even outside the reward window.
+                active = torch.ones_like(gate, dtype=torch.bool) if detail else gate != 0
+                both = _masked_landing(*launches, torch.cat((active, active)), check_net=False)[0]
+            else:
+                both = flight_landing(*launches)
             land_err = (both[:len(v_exe)] - both[len(v_exe):]).square().sum(-1)  # one pass for the two flights
             terms["landing"] = cfg.landing * gate * k(land_err, cfg.landing_std, cfg.landing_fine_std)
         face_rate = torch.cross(bodies[2][:, self.wrist], rnormal, dim=-1).norm(dim=-1)  # rad/s: how fast the face direction turns
@@ -2022,11 +2053,14 @@ class FourStrokeTask:
             beyond = torch.maximum(beyond, projected)
         terms["range_keepout"] = cfg.range_keepout * (1 - torch.exp(-beyond.square().sum(-1) / cfg.range_keepout_std ** 2))
         hit = legal = None
-        if "causal_flight" in tape and s_prev is not None and (cfg.causal_return_weight or self.mixed_six):
+        if "causal_flight" in tape and s_prev is not None and (cfg.causal_return_weight or (detail and self.mixed_six)):
             previous = self.racket(self.kin(s_prev),tape["sign"])
-            hit, legal, quality = contacted_return(tape["tpos"],tape["vin"],tape["spin"],tts,previous,
-                                             (rpos,rvel,rnormal), self.dt)
-            terms["causal_return"] = cfg.causal_return_weight * tape.get("physical_question",tape["causal_flight"]) * (1-tape["in_hold"]) * quality
+            if contact_window is not None:
+                contact_window.append(torch.stack((*previous, rpos, rvel, rnormal), dim=1))
+            else:
+                hit, legal, quality = contacted_return(tape["tpos"], tape["vin"], tape["spin"], tts,
+                                                      previous, (rpos, rvel, rnormal), self.dt)
+                terms["causal_return"] = cfg.causal_return_weight * tape.get("physical_question", tape["causal_flight"]) * (1 - tape["in_hold"]) * quality
         total = self.dt * sum(terms.values())
         if body_joints is not None:
             if detail:
@@ -2053,6 +2087,18 @@ class FourStrokeTask:
             info["physical_hit"] = hit & ~tape["in_hold"].bool()
             info["physical_legal"] = legal & ~tape["in_hold"].bool()
         return total, info
+
+    def window_contact_reward(self, contact_window, tape):
+        """Score the reached ticks in time-major order for actor returns and critic targets."""
+        racket = torch.stack(contact_window).flatten(0, 1).unbind(1)
+
+        def reached(field):
+            return tape[field][:, 1:].transpose(0, 1).flatten(0, 1)
+
+        _, _, quality = contacted_return(reached("tpos"), reached("vin"), reached("spin"),
+                                         reached("tts"), racket[:3], racket[3:], self.dt)
+        reward = self.cfg.causal_return_weight * reached("physical_question") * (1 - reached("in_hold")) * quality
+        return self.dt * reward.view(len(contact_window), -1)
 
     def torque_demand(self, s, q_exec):
         """PD torque a command asks for in state ``s`` as a share of each motor's limit (N, NJ), at the nominal

@@ -126,7 +126,9 @@ For the full recorded-clip and direct-bank evaluations, supply the data listed i
 
 `python tools/real/audit_ft48.py --verify-main` 查询官方 main 当前提交、读取其 FT48 配置，并核对本地题库的 Git blob。`python evaluate.py CHECKPOINT suite=ft48` 评估留出的教授原题，`suite=stream` 评估留出的因果回放。日志分别统计边缘（y < −0.80 或 y ≥ +0.50 m）、中央和因果来球的尝试、触球及合法回球数。辅助示范可用 `tools/real/build_mixed_six.py NOHOPE_CHECKOUT` 重建，来源版本为 `e5e55fa`。
 
-六动作配方在 24 GB RTX 4090 上使用 eager 更新。6,144 个环境、640 步缓冲和原批量开启 CUDA Graph 时，第 4 次策略更新会在捕获时耗尽显存。
+六动作配方默认对世界模型和策略更新启用 CUDA Graph。策略把 32 步内的拍位和来球配对后一起评分。GPU 对每个样本检查是否触球，触球才积分出球轨迹；原有的指令落点跟踪奖励在自身有效时窗单独计算。回球奖励仍按每个时刻原来的权重进入上下身共享回报和 critic 目标。采样阶段保留逐步触球、过网和落台诊断。
+
+在 24 GB RTX 4090 上，使用 6,144 个环境、640 步缓冲和 1,024 条策略序列时，稳定的整轮更新约为 1 秒。运行时加上 `profile=true` 可在 `metrics.jsonl` 查看采样、世界模型和策略更新各自的耗时；两项 `*_cuda_graph` 指标记录是否已完成图捕获。[同配置计时和数值核验](../../research/return_planner/dual_causal/six_training_speed.json)
 
 `python tools/real/audit_six_stream.py` 统计到达策略的首包、修正和锁手结果。加上 `--spin-binary /path/to/commit_replay` 可在同一批训练轨迹上对照部署端的回球旋转修正。从中立准备姿态审计，852 个留出球中 581 个收到首包，首包提前量中位数为 0.642 秒，580 个随后得到修正。16 个首包判错手的球中，9 个最终锁对。271 个未出包的来球计入分母。审计中的解锁回放只测后续预测是否转到正确侧；接球与落台仍需在配对仿真中评分。[六动作连续回放审计](../../research/return_planner/dual_causal/six_stream_audit.json)
 

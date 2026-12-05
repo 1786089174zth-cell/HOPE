@@ -247,6 +247,9 @@ class PolicyLearner:
         reward_options = {}
         if by_body:
             reward_options["body_joints"] = (self.actor.net.upper_joints, self.actor.net.lower_joints)
+        contact_window = [] if "physical_question" in b["tape"] and task.cfg.causal_return_weight else None
+        if contact_window is not None:
+            reward_options["contact_window"] = contact_window
         survival = torch.ones_like(ret)
         feats, rewards, dones = [], [], []
         timing = task.cfg.landing_timing_weight > 0
@@ -274,6 +277,7 @@ class PolicyLearner:
             discount = cfg.gamma ** t * survival
             if timing:
                 states.append(s)
+            if timing or contact_window is not None:
                 discounts.append(discount)
             if by_body:
                 r, upper, lower = r
@@ -286,6 +290,10 @@ class PolicyLearner:
             history = torch.cat((history[:, 1:], frame[:, None].detach()), 1) if history.shape[1] else history
             a_prev2, a_prev, q_prev = a_prev, a, q_cmd
         rewards = torch.stack(rewards)
+        if contact_window is not None:
+            contact = task.window_contact_reward(contact_window, b["tape"])
+            ret = ret + (torch.stack(discounts) * contact).sum(0)
+            rewards = rewards + contact.detach()
         if timing:
             penalty = trajectory_penalties(task, torch.stack(states, 1), b["tape"]).T
             ret = ret - (torch.stack(discounts) * penalty).sum(0)
