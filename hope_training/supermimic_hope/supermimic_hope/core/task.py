@@ -32,6 +32,7 @@ from .. import a3
 from .dynamics import NJ, represent
 from .fk import Kinematics
 from .rotations import quat_exp, quat_from_yaw, quat_mul, quat_to_matrix
+from .stroke_window import projected_range_excess
 from .tracking import TRACK_WEIGHTS, soft_termination, termination_error, tracking_terms
 
 WBT = Path(__file__).resolve().parents[3] / "whole_body_tracking"
@@ -93,6 +94,10 @@ class TaskCfg:
     extra_bank: str = ""
     extra_probability: float = 0.0
     extra_recovery_s: float = 0.6
+    # Direct reference where the pose is clamped at a soft joint limit: True = the joint's reference rate is zero
+    # there (added with the landing-window teacher), False = it keeps the unclamped path's rate, as ft48_137000
+    # was trained (train_ft48.sh sets it).
+    direct_rate_zero_at_limit: bool = True
     # Half of these questions are drawn cell by cell: the stroke as the rows have it (a ball's stroke is where it
     # is), then one of its nine cells of incoming speed (slow < 2.5, medium, fast >= 4.0 m/s at the strike) x
     # strike height (low < 1.0, middle, high >= 1.2 m), each as likely as the others, then a row of the cell.
@@ -129,6 +134,15 @@ class TaskCfg:
     # net (tools/gate3/planner_main81e_commit_gate.patch) the same balls are announced 0.30-0.40 s ahead; the rest
     # of the probability keeps the bank's notice (a ball hit from close to the net cannot be announced earlier).
     extra_notice_floor: tuple[float, float, float] = (0.0, 0.30, 0.40)
+    # (probability, lo, hi): with this probability a direct stand question (not a step) is announced U(lo, hi)
+    # seconds before its strike, if that is later than its own notice. Main's Planner predicts the bounce of a ball
+    # whose spin it does not know as that of a ball without spin; a served ball keeps its speed there, arrives
+    # 0.2-0.3 s before the prediction, and the command leaves after the bounce: on the robot (2026-11-21 and
+    # 2026-11-23, 705 strokes) 8% had 0.07-0.30 s of notice and landed 20-38% against 73%, the racket 9-23 cm
+    # from the target below 0.24 s. The bank ends at 0.22 s (0.04% of its rows below 0.20 s), and ft48 137000
+    # with the commit made later in Supergate returns 79 / 68 / 27 / 1% at 0.30 / 0.25 / 0.19 / 0.15 s with the
+    # motors at their limit for under 1% of the control steps (tools/real/serves.py).
+    extra_notice_late: tuple[float, float, float] = (0.0, 0.12, 0.26)
     # Three terms for these questions only. After 1000 iterations with the reference alone (ft19) the racket was
     # in place (15 -> 6 cm) but neither moving (0.4-1.1 m/s along the commanded 1.4-2.2) nor facing the ball
     # (46-66 deg off on forehands): the paper's tracking kernels are 0.3 m / 0.4 rad wide and averaged over 14
@@ -212,6 +226,40 @@ class TaskCfg:
     # ``direct_action``, ``direct_waist_roll``, and the upper bodies in the tracking means) is dropped, in
     # proportion to the urgency, until ``extra_urgent_free_window_s`` before the strike: how the arm gets to
     # the strike pose in the time it has is left to the strike terms and the torque limit. 0 keeps them.
+    # Cruise through the strike. The cubic above arrives at the strike still accelerating and the recovery starts
+    # braking in the same instant: the strike sits on a cusp of every joint's speed, while the racket terms ask for
+    # the commanded velocity along the contact path during ``strike_window_s`` on both sides of it. The policy rounds
+    # the cusp: its joint speed at the strike differs from the reference by -(15..25 ms) x the reference's
+    # acceleration there (forced-notice probes of ft66 141000 and ft68 145000: old forehand, new forehand and
+    # backhand, R2 0.5-0.74 per joint with one constant per joint). That is the steep swing of the old forehand
+    # (waist roll / pitch 0.33 / 0.63 rad/s short) and the flat one of ft68's (shoulder yaw 1-3.5 rad/s short).
+    # With ``extra_cruise_s`` (forehand, backhand) > 0 the reference of a direct stroke reaches the strike joint
+    # velocity that long before the strike, with no acceleration left, keeps it until that long after the strike
+    # (strike pose -+ velocity x time) and only then recovers; approach and recovery are quintics. 0 = the cubic.
+    extra_cruise_s: tuple[float, float] = (0.0, 0.0)
+    # Share of the cruise time the step strokes get (ft69: the forehand's cruise also went to the step forehand, whose
+    # waist roll then spent 127 ticks beyond its stop against 77). 0 = stand strokes only.
+    extra_cruise_step: float = 1.0
+    # Straight through the strike (2026-11-28). A joint velocity that is held carries the racket along an arc: the
+    # velocity of the bank's steep stand backhands (commanded elevation above 20 deg) turns up 1.8 deg per 10 ms, 3.0 deg
+    # since the steady-face re-solve (tools/supergate/strike_arc.py), and the policies follow: Gate3, real-session balls,
+    # ft48 137000 / ft89 159000 0.9-1.5 deg per 10 ms through the strike, main's model14200best 0.0-0.2. The robot's
+    # racket is 13-19 ms ahead of its schedule; on the steep commands it is 6-8 deg steeper and 26-37% faster than
+    # commanded and the returns fly long (tools/real/elevation_bins.py), which is what the operator's hit scale chases.
+    # A bank with ``strike_ddq`` (tools/supergate/strike_straight.py: the joint acceleration that cancels the arc,
+    # J ddq = -d/dt(J) dq) makes the cruise a straight line at a constant speed: inside it the reference is
+    # strike pose + dq t + ddq t^2 / 2, and the quintics on both sides meet it in position, velocity and acceleration.
+    # Used whenever the cruise is on and the bank has it.
+    # ft92 (that reference as first built: the acceleration constant over the whole cruise, plain quintic recovery) looked
+    # odd to the user, 2026-11-29: the reference's elbow is still accelerating when the cruise ends and the quintic
+    # brakes late, so it carries on 0.79 rad past the strike pose against the cubic's 0.23 (the policy: 0.48 against
+    # 0.17, elbow peak 4.4 against 3.1 rad/s). ``extra_cruise_taper``: the acceleration is ddq (1 - (t / tc)^4)^2, full
+    # at the strike and zero where the cruise ends (the velocity still turns 2.5% of what a held joint velocity gives
+    # within 20 ms of the strike, 12% within 30 ms). ``extra_cruise_brake`` c: the recovery is run on the warped clock
+    # s + c s (1 - s)^2, 1 + c times as fast at its start, with the same velocity where it joins the cruise: what the
+    # joint travels past that point falls by 1 / (1 + c) (0.109 s x its speed for the plain quintic; the cubic had 0.089).
+    extra_cruise_taper: bool = False
+    extra_cruise_brake: float = 0.0
     extra_urgent_free: float = 0.0
     extra_urgent_free_window_s: float = 0.06
     # The waist roll joint against the reference during a direct stroke, on its own and at a tight scale. A
@@ -380,6 +428,37 @@ class TaskCfg:
     # Runner would have to accept it mid-swing: today the target is frozen at engage). (0, 0) = never.
     target_refine_tts: tuple[float, float] = (0.0, 0.0)
     target_refine_error: tuple[float, float, float] = (0.012, 0.020, 0.018)
+    # ... or streamed (SMASH, arXiv 2604.01158, Eq. 14: the strike command is observed every step with Gaussian noise
+    # whose size shrinks with the time to the strike). ``target_stream_s`` > 0: the error the actor is told is
+    # ``target_error`` * s(tts) * z, s(tts) = 0.1 + 0.9 * tts / 0.35 (capped at 0.45 s; the measured sizes: 1 at
+    # 0.33-0.40 s, 0.7 at 0.25 s, 0.5 at 0.15 s, 0.4 at 0.10 s, which still holds the 1 cm floor of the measurement)
+    # and z a unit Gaussian per stroke and axis that wanders with this correlation time (successive fits share
+    # most of their samples: the Planner's error does not jump from tick to tick), plus ``target_stream_white`` of
+    # the size as white noise per tick. Needs a Planner that keeps sending the stroke and a Runner that keeps
+    # taking it (position, time): today one command is frozen at engage. 0 = one error for the whole stroke.
+    target_stream_s: float = 0.0
+    target_stream_white: float = 0.2
+    # The strike time MOVES during the stroke (2026-11-29). With the Planner's stream the Runner takes every revision of
+    # the flight until 0.04 s before the strike. Gate3, the full Monday pipeline, 636 real-session balls (ft48 137000 and
+    # ft89 159000 alike): the strike time moves by 20-24 ms (sd) during the last 0.2 s; the final command is within
+    # 1-2 cm of the ball, and every remaining loss has the racket 7-13 cm off it. The racket ends 1.4-1.5 cm behind per
+    # 10 ms of late shift, along the commanded velocity (2.3 cm would be no reaction at all: the policy absorbs about
+    # 37%), and strokes moved earlier by more than 20 ms land 86-87% against 93-95%. A noisy clock over a strike that
+    # stays where it was (``target_stream_s``, ft64) leaves that lag unchanged: nothing there has to be caught up with.
+    # ``retime_probability`` > 0: with this probability a stroke's strike moves once, ``retime_tts`` (lo, hi) seconds
+    # before the NEW strike, by a draw of N(0, ``retime_shift_s``) rounded to control ticks (+ = later), at most
+    # ``retime_max_s``. Clock, strike terms and what the actor is told jump to the new time on that tick. The reference
+    # does not jump: its phase stays where it was and closes the gap along a smoothstep that ends ``retime_settle_s``
+    # before the strike (phase = tts - shift * w(x), w = 3 x^2 - 2 x^3, x from 1 at the revision to 0), so the stroke
+    # runs faster (or slower) for a while and arrives with the bank's strike pose and velocity at the new time. The
+    # shift is cut so that the phase never runs faster than ``retime_rate`` (1.5 |shift| / span <= rate - 1): a later
+    # one is not something a reference can show.
+    retime_probability: float = 0.0
+    retime_tts: tuple[float, float] = (0.08, 0.24)
+    retime_shift_s: float = 0.022
+    retime_max_s: float = 0.04
+    retime_settle_s: float = 0.02
+    retime_rate: float = 1.6
     delay_probability: float = 0.5  # odd environments: one-tick q_des FIFO for the episode
     # reward (per second; Table A.2 plus the strike interface)
     action_rate: float = -0.1
@@ -459,8 +538,28 @@ class TaskCfg:
     # of the commanded stroke, which is the Planner's landing target up to its own 0.1 m residual. Two
     # scales again: the wide one pulls a ball that would leave the table back, the narrow one centres it.
     landing: float = 2.0
+    landing_timing_weight: float = 0.0  # event cost on the executed early/nominal/late trajectory
+    mesh_drift_calibration: str = ""
+    recovery_weight: float = 0.0  # sustained braking and waist return after the contact window
+    landing_timing_drift_m: float = 0.10
+    landing_timing_aim_m: float = 0.30
+    landing_timing_direct_aim_xy: tuple = ()  # optional station-relative landing for extra banks
     landing_std: float = 0.40
     landing_fine_std: float = 0.12
+    # Steady face (2026-11-27). The racket's face direction should not be turning while the ball can arrive. A stroke
+    # that swings the forearm about the elbow with a still wrist turns the face at the forearm's rate: ft48 137000 in
+    # Gate3 on the real sessions' balls 220 deg/s at the strike (its bank's strike_dq: 230), main's model14200best
+    # 65 deg/s (its wrist turns against the arm). A ball 10 ms early or late then meets a face 2.2 deg off against
+    # 0.65; the Planner's arrival time is off by 30 ms on the robot. Reward on the rate of the face normal,
+    # |omega x n|, inside ``racket_steady_window_s`` of the strike (0 = off; a bank whose strike_dq keeps the face is
+    # made by tools/supergate/wrist_velocity.py --steady).
+    racket_steady: float = 0.0
+    racket_steady_std: float = 2.0  # rad/s
+    racket_steady_window_s: float = 0.06
+    # Share of the term the step strokes get. ft73 (the term on every stroke and the step backhand's strike_dq re-solved
+    # as well) lost the far suite's backhands, 70.2 -> 59.7%, on well-announced balls too; 0 leaves the step strokes
+    # as they were.
+    racket_steady_step: float = 1.0
     # Table keep-out. The table is not simulated; in Gate3 the blade rim clipped its near edge on
     # the upswing to low balls. Station-relative edge and top (Gate3: station x -0.50, edge 0, top 0.76).
     # ``table_edge_x`` is how far the station is behind the table edge: 0.50 in Gate3's own profile, 0.58 when
@@ -482,6 +581,10 @@ class TaskCfg:
     # moves the joint as fast as one beyond it.
     torque_limit: float = 0.0
     torque_limit_margin: float = 0.8
+    # Share of the term the step strokes get (2026-11-27). With the term on every stroke ft83 (-10, margin 0.8) kept the
+    # stand strokes and Supergate's far suite but lost Gate3's step scene, 84 -> 64 of 100 (step forehand 22 -> 9 of 30):
+    # a step in the rapid sequence needs the torque. 0 prices the stand strokes only.
+    torque_limit_step: float = 1.0
     # ``range_keepout``: joints within ``range_keepout_margin`` of their hard range or beyond it (MJCF joint
     # range; the q_des limits are 0.9 of it and ``joint_limit`` is linear and weak past them). Since the bank's
     # poses use the trunk's roll (ft39) the waist roll of every step forehand swung to 0.365 rad against the
@@ -492,12 +595,15 @@ class TaskCfg:
     # the left step stopped lifting the foot (30 -> 12 of 31) and far balls fell 73.6 -> 70.0%.
     range_keepout: float = 0.0
     range_keepout_margin: float = 0.02
+    range_keepout_lookahead_s: float = 0.0  # project joint travel before scoring the reserve
     range_keepout_std: float = 0.02
     range_keepout_joints: tuple[str, ...] = ()
     # Trunk (pelvis and torso) orientation against the teacher, at a tight scale.
     trunk_upright: float = 0.5
     trunk_upright_std: float = 0.12
     termination_softness: float = 0.05
+    direct_window_adapter: str = ""  # direct-bank corrections at specific notice ticks
+    window_adapter: str = ""  # optional clip-bank trajectory corrections from build_window_adapter.py
 
 
 # Official ground-stand PD gains by joint (a3_policy_parameters.hpp, a3_pd_stand_kps / a3_pd_stand_kds; neck 40 / 2).
@@ -557,7 +663,12 @@ def flight_landing(p0, v, w, table_z=0.78, steps=36, dt=0.03, drag=0.12453915600
         cross = (~landed) & (p_next[:, 2] <= table_z) & (v_next[:, 2] < 0)
         # inside the step the ball follows p + v tau + a tau^2 / 2: solve its height for the table
         h = (p[:, 2] - table_z).clamp_min(0.0)
-        tau = ((-v[:, 2] - (v[:, 2].square() - 2 * a[:, 2] * h).clamp_min(0.0).sqrt()) / a[:, 2]).clamp(0.0, dt)
+        # Bound the inactive square-root derivative for backpropagation through flight,
+        # and use the linear solution in a step with negligible vertical acceleration.
+        root = (v[:, 2].square() - 2 * a[:, 2] * h).clamp_min(1e-12).sqrt()
+        curved = a[:, 2].abs() > 1e-8
+        tau = torch.where(curved, (-v[:, 2] - root) / torch.where(curved, a[:, 2], 1.),
+                          h / (-v[:, 2]).clamp_min(1e-8)).clamp(0.0, dt)
         where = torch.where(cross[:, None], p[:, :2] + v[:, :2] * tau[:, None] + 0.5 * a[:, :2] * tau[:, None].square(), where)
         landed = landed | cross
         p, v = p_next, v_next
@@ -671,6 +782,28 @@ class FourStrokeTask:
         self.q_dq = torch.tensor(adapter["delta_q"][keep], **f32)
         self.q_ddq = torch.tensor(adapter["delta_dq"][keep], **f32)
         self.q_family = torch.tensor(family, device=dev)
+        from .landing_timing import load_drift_calibration
+        from .stroke_window import STROKE_SPEED
+
+        self.mesh_drift = None
+        if cfg.mesh_drift_calibration:
+            self.mesh_drift = torch.tensor(load_drift_calibration(cfg.mesh_drift_calibration), **f32)
+        if not math.isfinite(cfg.recovery_weight) or cfg.recovery_weight < 0:
+            raise ValueError("recovery_weight must be finite and nonnegative")
+        self.stroke_speed = torch.tensor(STROKE_SPEED, **f32)
+        self.timing_aim = None
+        if not math.isfinite(cfg.range_keepout_lookahead_s) or cfg.range_keepout_lookahead_s < 0:
+            raise ValueError("range_keepout_lookahead_s must be finite and nonnegative")
+        if not math.isfinite(cfg.landing_timing_weight) or cfg.landing_timing_weight < 0:
+            raise ValueError("landing_timing_weight must be finite and nonnegative")
+        if cfg.landing_timing_weight > 0:
+            if not all(math.isfinite(v) and v > 0 for v in (cfg.landing_timing_aim_m, cfg.landing_timing_drift_m)):
+                raise ValueError("landing timing cost scales must be finite and positive")
+            if cfg.landing_timing_direct_aim_xy and (len(cfg.landing_timing_direct_aim_xy) != 2
+                    or not all(map(math.isfinite, cfg.landing_timing_direct_aim_xy))):
+                raise ValueError("landing_timing_direct_aim_xy must contain two finite coordinates")
+            aim = bank["intended_landing_xy"][keep] if "intended_landing_xy" in bank else np.full((len(keep), 2), np.nan)
+            self.timing_aim = torch.tensor(aim, **f32)
         plane = (pos[:, 0] >= cfg.plane_x[0]) & (pos[:, 0] <= cfg.plane_x[1])
         low = pos[:, 2] <= cfg.low_z_max
         high = pos[:, 2] >= cfg.high_z_min
@@ -688,6 +821,28 @@ class FourStrokeTask:
             y = pos[rows, 1]
             lo, hi = np.quantile(y, [0.1, 0.9])
             self.edges.append((torch.tensor(rows[y <= lo], device=dev), torch.tensor(rows[y >= hi], device=dev)))
+        self.window_coeff = None
+        if cfg.window_adapter:
+            from .stroke_window import CENTERS, STROKE_JOINTS
+            import hashlib
+            with np.load(cfg.window_adapter, allow_pickle=False) as window:
+                for key, filename in (("bank_hash", "physical_tuple_bank.npz"), ("adapter_hash", "reference_adapter.npz")):
+                    if str(window[key]) != hashlib.sha256((assets / filename).read_bytes()).hexdigest():
+                        raise ValueError(f"window adapter does not match {filename}")
+                if not (np.allclose(window["minimum_lead"], cfg.minimum_lead) and
+                        np.allclose(window["complete_lead"], cfg.complete_lead)):
+                    raise ValueError("window adapter was fitted to a different clip clock")
+                ids, coeff = window["ids"], window["coeff"]
+                if (ids.ndim != 1 or ids.dtype.kind not in "iu" or len(np.unique(ids)) != len(ids) or
+                        np.any(ids < 0) or np.any(ids >= len(adapter["qualified"])) or
+                        coeff.shape != (len(ids), len(CENTERS), len(STROKE_JOINTS)) or not np.isfinite(coeff).all()):
+                    raise ValueError("invalid window adapter rows")
+                index = np.zeros(len(adapter["qualified"]), dtype=np.int64)
+                index[ids] = 1 + np.arange(len(ids))
+                self.window_index = torch.tensor(index[keep], device=dev)
+                self.window_coeff = torch.tensor(np.concatenate([np.zeros((1, *coeff.shape[1:]), dtype=coeff.dtype), coeff]), **f32)
+            self.window_centers = torch.tensor(CENTERS, **f32)
+            self.window_joints = torch.tensor(STROKE_JOINTS, device=dev)
         self.bank_rows = int(len(keep))
         self.extra, self.extra_steps = None, False
         if cfg.extra_bank and cfg.extra_probability > 0:
@@ -701,6 +856,17 @@ class FourStrokeTask:
                 raise ValueError("extra question bank is too small")
             cat = lambda t, v: torch.cat((t, torch.tensor(v[rows], **f32)))  # noqa: E731
             self.extra = torch.arange(len(self.q_pos), len(self.q_pos) + len(rows), device=dev)
+            if self.timing_aim is not None:
+                aims = []
+                for f in files:
+                    size = len(f["qualified"])
+                    if cfg.landing_timing_direct_aim_xy:
+                        aims.append(np.broadcast_to(cfg.landing_timing_direct_aim_xy, (size, 2)))
+                    elif "intended_landing_xy" in f:
+                        aims.append(f["intended_landing_xy"])
+                    else:
+                        aims.append(np.full((size, 2), np.nan))
+                self.timing_aim = cat(self.timing_aim, np.concatenate(aims))
             self.q_pos, self.q_vel = cat(self.q_pos, x["target_position_offset"]), cat(self.q_vel, x["target_velocity"])
             self.q_vin, self.q_spin = cat(self.q_vin, x["incoming_velocity"]), cat(self.q_spin, x["incoming_spin"])
             pad = torch.zeros(len(rows), self.q_dq.shape[1], **f32)  # no clip adapter: these rows have a strike pose
@@ -710,6 +876,9 @@ class FourStrokeTask:
             # A bank without poses (build_questions.py --no-poses, for ``extra_free``): one row of zeros stands for
             # all of them (two million rows of three (31,) tables are 0.7 GB on the device).
             self.extra_posed = bool(np.any(x["strike_q"][rows]))
+            self.extra_ddq = None  # strike joint acceleration: see TaskCfg.extra_cruise_step
+            if self.extra_posed and max(cfg.extra_cruise_s) > 0 and all("strike_ddq" in f.files for f in files):
+                self.extra_ddq = torch.tensor(np.concatenate([f["strike_ddq"] for f in files])[rows], **f32)
             if self.extra_posed:
                 self.extra_q, self.extra_dq = torch.tensor(x["strike_q"][rows], **f32), torch.tensor(x["strike_dq"][rows], **f32)
                 load = np.concatenate([f["strike_load"] for f in files])[rows] if has_load else np.zeros_like(x["strike_q"][rows])
@@ -718,6 +887,34 @@ class FourStrokeTask:
                 self.extra_q, self.extra_dq = torch.zeros(1, NJ, **f32), torch.zeros(1, NJ, **f32)
                 self.extra_load = self.hold_load[None].clone()
             self.extra_front = self._front_load(self.extra_q)
+            self.direct_window = None
+            if cfg.direct_window_adapter:
+                from .stroke_window import CENTERS, direct_clock
+                import hashlib
+                with np.load(cfg.direct_window_adapter, allow_pickle=False) as fit:
+                    hashes = [hashlib.sha256(Path(f.zip.filename).read_bytes()).hexdigest() for f in files]
+                    if hashes != fit["bank_hashes"].tolist() or str(fit["clock"]) != direct_clock(cfg):
+                        raise ValueError("direct window adapter does not match the source bank or clock")
+                    ids, ticks, coeff = fit["ids"], fit["ticks"], fit["coeff"]
+                    if (ids.ndim != 1 or ids.dtype.kind not in "iu" or not len(ids) or len(np.unique(ids)) != len(ids)
+                            or np.any(ids < 0) or np.any(ids >= len(x["qualified"]))
+                            or ticks.ndim != 1 or ticks.dtype.kind not in "iu" or not len(ticks)
+                            or ticks.min() < 1 or ticks.max() > LAST_FRAME or len(np.unique(ticks)) != len(ticks)
+                            or coeff.shape != (len(ids),len(ticks),len(CENTERS),len(self.stroke_joints)) or not np.isfinite(coeff).all()):
+                        raise ValueError("invalid direct window adapter rows or timing")
+                    lookup = np.zeros(len(x["qualified"]), dtype=np.int64)
+                    lookup[ids] = np.arange(len(ids)) + 1
+                    self.direct_window_rows = torch.tensor(lookup[rows], device=dev)
+                    accepted = fit["accepted"]
+                    if accepted.dtype != np.bool_ or accepted.shape != coeff.shape[:2]:
+                        raise ValueError("invalid direct window acceptance table")
+                    self.direct_window_accepted = torch.tensor(np.pad(accepted, ((1, 0), (0, 0))), device=dev)
+                    self.direct_window_max_tick = int(ticks.max())
+                    phases = np.full(self.direct_window_max_tick + 1, -1, dtype=np.int64)
+                    phases[ticks] = np.arange(len(ticks))
+                    self.direct_window_phases = torch.tensor(phases, device=dev)
+                    self.direct_window_centers = torch.tensor(CENTERS, **f32)
+                    self.direct_window = torch.tensor(np.concatenate([np.zeros((1,*coeff.shape[1:]), dtype=coeff.dtype),coeff]), **f32)
             # The Planner's lead is taken when it commits; the policy sees the target on its next 50 Hz tick.
             self.q_lead = torch.cat((self.q_lead, torch.tensor(
                 np.maximum(np.floor(x["time_to_strike"][rows] / self.dt), 5) * self.dt, **f32)))
@@ -768,6 +965,12 @@ class FourStrokeTask:
         self._pd_log = (0.5 * (math.log(sim.cfg.pd_scale[1]) + math.log(sim.cfg.pd_scale[0])), half)
         self.mocap_bias, self.mocap_rpy, self.target_bias = z(N, 3), z(N, 3), z(N, 3)
         self.target_err, self.target_err_late, self.refine_at = z(N, 3), z(N, 3), z(N)  # (time, y, z) the actor is told wrong
+        self.target_z = z(N, 3)  # the streamed error's unit process (TaskCfg.target_stream_s)
+        # a strike that moves during the stroke (TaskCfg.retime_probability): the frame of the old clock at which it
+        # moves (-1 = it does not, or it has), by how many ticks, and since then the shift (s) and the time to the new
+        # strike at which it happened (the reference's phase lag decays from the one over the other)
+        self.rt_at, self.rt_ticks = torch.full((N,), -1, dtype=torch.long, device=dev), z(N, dtype=torch.long)
+        self.rt_amp, self.rt_from = z(N), z(N)
         self._target_error = torch.tensor(cfg.target_error, **f32)
         self._refine_error = torch.tensor(cfg.target_refine_error, **f32)
         self._yz = torch.tensor((0.0, 1.0, 1.0), **f32)
@@ -779,12 +982,14 @@ class FourStrokeTask:
         # --- metrics ----------------------------------------------------------------------
         self._m = dict(strikes=z(4), pos=z(4), comp=z(4), vb=z(4), pos_err=z(4), vel_err=z(4), normal_err=z(4),
                        short_strikes=z(4), short_comp=z(4), rush_strikes=z(4), rush_comp=z(4), table=z(4),
-                       return_err=z(4), return_ok=z(4), landing_err=z(4), landing_ok=z(4),
+                       return_err=z(4), return_ok=z(4), landing_err=z(4), landing_ok=z(4), face_rate=z(4),
                        falls=z(1), resets=z(1), torque=z(1), torque_stroke=z(1), stroke_ticks=z(1), beyond=z(1), terms={})
+        if cfg.retime_probability > 0:  # per (earlier, unmoved, later): strikes, hits, racket along the velocity, landing, position
+            self._m["retime"] = z(5, 3)
         self._stroke_table = z(N)  # deepest table penetration since the announcement
         self.max_step_reward = self.dt * (sum(TRACK_WEIGHTS.values()) + cfg.racket_position
                                           + cfg.racket_velocity + cfg.racket_normal + cfg.racket_drive
-                                          + cfg.return_velocity + cfg.landing
+                                          + cfg.return_velocity + cfg.landing + cfg.racket_steady
                                           + cfg.feet_position + cfg.feet_height + cfg.root_height
                                           + cfg.trunk_upright + cfg.feet_flat + cfg.station + cfg.feet_station
                                           + cfg.heading + cfg.feet_heading
@@ -860,6 +1065,10 @@ class FourStrokeTask:
             share, lo, hi = cfg.extra_notice_floor
             floor = torch.round((lo + self._rand(n) * (hi - lo)) / self.dt) * self.dt
             lead = torch.where(extra & (self._rand(n) < share) & (lead < floor), floor, lead)
+        if self.extra is not None and cfg.extra_notice_late[0] > 0:  # drawn only when enabled
+            share, lo, hi = cfg.extra_notice_late
+            late = torch.round((lo + self._rand(n) * (hi - lo)) / self.dt) * self.dt
+            lead = torch.where(extra & (family < 2) & (self._rand(n) < share) & (late < lead), late, lead)
         short = torch.zeros(n, dtype=torch.bool, device=self.device)
         if self.short_any:  # no draws otherwise: the question stream of earlier evaluations is unchanged
             low = cfg.short_notice_min_s
@@ -905,12 +1114,26 @@ class FourStrokeTask:
         self.k[ids] = STRIKE_FRAME - torch.round(lead / self.dt).long()
         self.wait[ids] = -1
         self.target_bias[ids] = self._randn(n, 3) * cfg.target_bias
-        if max(cfg.target_error) > 0:  # drawn only when enabled
+        if max(cfg.target_error) > 0 and cfg.target_stream_s > 0:  # drawn only when enabled
+            self.target_z[ids] = self._randn(n, 3)
+        elif max(cfg.target_error) > 0:  # drawn only when enabled
             horizon = 0.3 + 0.7 * lead.clamp(max=0.6) / 0.40
             self.target_err[ids] = self._randn(n, 3) * self._target_error * horizon[:, None]
             lo, hi = cfg.target_refine_tts
             self.refine_at[ids] = lo + self._rand(n) * (hi - lo)
             self.target_err_late[ids] = self._randn(n, 3) * self._refine_error
+        if cfg.retime_probability > 0:  # drawn only when enabled
+            lo, hi = cfg.retime_tts
+            new = torch.round((lo + self._rand(n) * (hi - lo)) / self.dt)  # ticks to the new strike when it moves
+            most = round(cfg.retime_max_s / self.dt)
+            ticks = torch.round(self._randn(n) * cfg.retime_shift_s / self.dt).clamp(-most, most)
+            cap = torch.floor((cfg.retime_rate - 1) / 1.5 * (new - cfg.retime_settle_s / self.dt) + 1e-4).clamp_min(0.0)
+            ticks = torch.minimum(torch.maximum(ticks, -cap), cap)
+            old = new - ticks  # ticks to the old strike on that tick: after the announcement, before the strike
+            on = (self._rand(n) < cfg.retime_probability) & (ticks != 0) & (old >= 1) & (old <= torch.round(lead / self.dt) - 1)
+            self.rt_at[ids] = torch.where(on, STRIKE_FRAME - old.long(), torch.full_like(self.k[ids], -1))
+            self.rt_ticks[ids] = torch.where(on, ticks.long(), torch.zeros_like(self.k[ids]))
+            self.rt_amp[ids], self.rt_from[ids] = 0.0, 0.0
 
     def advance(self):
         """One control tick of the exogenous rally clock."""
@@ -935,6 +1158,15 @@ class FourStrokeTask:
         ids = arrived.nonzero().flatten()
         if len(ids):
             self._new_question(ids)
+        if cfg.retime_probability > 0:  # the strike moves: the clock jumps, the reference's phase does not (_reference)
+            move = (self.k == self.rt_at) & ~held & (self.rt_at >= 0)
+            self.k = torch.where(move, self.k - self.rt_ticks, self.k)
+            self.rt_amp = torch.where(move, self.rt_ticks.float() * self.dt, self.rt_amp)
+            self.rt_from = torch.where(move, (STRIKE_FRAME - self.k).float() * self.dt, self.rt_from)
+            self.rt_at = torch.where(move, torch.full_like(self.rt_at, -1), self.rt_at)
+        if max(cfg.target_error) > 0 and cfg.target_stream_s > 0:  # drawn only when enabled
+            keep = math.exp(-self.dt / cfg.target_stream_s)
+            self.target_z = keep * self.target_z + math.sqrt(1 - keep * keep) * self._randn(n, 3)
         if cfg.mocap_dropout_rate > 0:  # drawn only when enabled
             a, b = cfg.mocap_dropout_s
             start = (self.mocap_out == 0) & (self._rand(n) < cfg.mocap_dropout_rate * self.dt)
@@ -952,7 +1184,14 @@ class FourStrokeTask:
             step = self.direct & (f >= 2)
             T = torch.where(step, self.notice.clamp_min(self.dt), T)
             L = torch.where(step, torch.maximum(T, torch.full_like(T, self.cfg.extra_step_lead_s)), L)
-        r = (STRIKE_FRAME - k).float() * self.dt
+        true = (STRIKE_FRAME - k).float() * self.dt  # the clock: time to the strike
+        r, pace = true, None  # the reference's phase, and how fast it runs against the clock
+        if self.cfg.retime_probability > 0:  # the strike moved during this stroke: the phase closes the gap smoothly
+            settle = self.cfg.retime_settle_s
+            span = (self.rt_from - settle).clamp_min(self.dt)
+            x = ((true - settle) / span).clamp(0.0, 1.0)
+            r = true - self.rt_amp * x * x * (3 - 2 * x)
+            pace = 1 - self.rt_amp * 6 * x * (1 - x) / span
         u = (r / T).clamp(0.0, 1.0)
         smooth = u * u * (3 - 2 * u)
         src = r + (L - T) * smooth
@@ -962,20 +1201,55 @@ class FourStrokeTask:
         startup = self.hold > 0
         in_hold = startup | (k >= LAST_FRAME)
         ref = self.clip[f, frame].clone()
+        clip_window = getattr(self, "window_coeff", None) is not None
+        direct_window = getattr(self, "direct_window", None) is not None
+        fit_clip = getattr(self, "_fit_window", False)
+        fit_direct = getattr(self, "_fit_direct_window", False)
+        if clip_window or direct_window or fit_clip or fit_direct:
+            # Time-warping rounded frames causes duplicated/skipped poses, especially on steps.
+            # Interpolate the source sample before superposing the C2 correction.
+            phase = (STRIKE_FRAME - src / self.dt).clamp(0, LAST_FRAME)
+            left = phase.long()
+            w = (phase - left)[:, None]
+            first = self.clip[f, left]
+            last = self.clip[f, (left + 1).clamp_max(LAST_FRAME)]
+            interp = torch.lerp(first, last, w)
+            quat = last[:, 3:7]
+            quat = torch.where((quat * first[:, 3:7]).sum(-1, keepdim=True) < 0, -quat, quat)
+            interp[:, 3:7] = torch.nn.functional.normalize(torch.lerp(first[:, 3:7], quat, w), dim=-1)
+            use = torch.full_like(r, fit_clip, dtype=torch.bool)
+            if clip_window:
+                use |= (self.row < self.bank_rows) & (self.window_index[self.row.clamp_max(self.bank_rows - 1)] != 0)
+            if direct_window:
+                ix, _, fitted = self._direct_window_rows(self._extra_row(self.row))
+                use |= self.direct & fitted & (ix != 0) & ~self.free
+            if fit_direct:
+                use |= self.direct
+            ref = torch.where((use & (r > 0))[:, None], interp, ref)
         ref[:, 7:13] *= rate[:, None]
         ref[:, 13 + NJ:] *= rate[:, None]
-        tts = torch.where(startup, torch.full_like(r, IDLE_TTS), r)
-        a, b, da, db = _envelope(-tts, T)
+        tts = torch.where(startup, torch.full_like(r, IDLE_TTS), true)
+        a, b, da, db = _envelope(-torch.where(startup, tts, r), T)
         row = self.row
         arm_q = 13 + self.arm
         arm_qd = 13 + NJ + self.arm
         ref[:, arm_q] += a[:, None] * self.q_dq[row] + b[:, None] * self.q_ddq[row]
         ref[:, arm_qd] += da[:, None] * self.q_dq[row] + db[:, None] * self.q_ddq[row]
+        if getattr(self, "window_coeff", None) is not None:
+            from .stroke_window import basis
+            coeff = self.window_coeff[self.window_index[row.clamp_max(self.bank_rows - 1)]]
+            bq, bv, _ = basis(-r, self.window_centers, torch.clamp_min)
+            joints = self.window_joints
+            ref[:, 13 + joints] += (bq[:, None] @ coeff).squeeze(1)
+            ref[:, 13 + NJ + joints] += (bv[:, None] @ coeff).squeeze(1)
         if self.extra is not None:
             direct = self._direct(row, r)
             if step is not None:  # root, legs and left arm of the step clip under the direct waist and right arm
                 direct = torch.where((step[:, None] & ~self._stroke_cols[None]), ref, direct)
             ref = torch.where(self.direct[:, None], direct, ref)
+        if pace is not None:  # every rate above is per second of phase
+            ref[:, 7:13] *= pace[:, None]
+            ref[:, 13 + NJ:] *= pace[:, None]
         ref = torch.where(in_hold[:, None], self.hold_ref[None], ref)
         return ref, tts, in_hold, startup
 
@@ -1044,6 +1318,14 @@ class FourStrokeTask:
         c[:, arm] = cfg.extra_front_load * ((far - left) / (far - near)).clamp(0.0, 1.0) * ((travel.abs() - 0.4) / 0.4).clamp(0.0, 1.0)
         return c
 
+    def _direct_window_rows(self, i):
+        tick = torch.round(self.notice / self.dt).long()
+        phase = self.direct_window_phases[tick.clamp(0, self.direct_window_max_tick)]
+        fitted = (phase >= 0) & (tick <= self.direct_window_max_tick) & ((self.notice - tick*self.dt).abs() < 1e-4)
+        row = self.direct_window_rows[i]
+        phase = phase.clamp_min(0)
+        return row, phase, fitted & self.direct_window_accepted[row, phase]
+
     def _direct(self, row, r):
         """Direct-stroke reference ``r`` seconds before (after, if negative) the strike of extra row ``row``:
         HOLD -> strike pose over the question's notice, from rest and arriving with the strike velocity, then
@@ -1069,10 +1351,89 @@ class FourStrokeTask:
         da = torch.where(pre, 6 * u * (1 - u), -6 * u * (1 - u)) / D * du
         db = torch.where(pre, 3 * u * u - 2 * u, 3 * u * u - 4 * u + 1) * du
         moving = (u < 1) | pre
+        straight = None
+        cruise = getattr(self.cfg, "extra_cruise_s", (0.0, 0.0))
+        if max(cruise) > 0:  # see TaskCfg.extra_cruise_s
+            hand = self.family[:len(row)] % 2
+            tc = torch.where(hand == 0, cruise[0], cruise[1])[:, None].to(dq.dtype)
+            tc = torch.where((self.family[:len(row)] >= 2)[:, None], tc * getattr(self.cfg, "extra_cruise_step", 1.0), tc)
+            on = tc > 0
+            rr = r[:, None]
+            # approach: quintic from rest at HOLD to (strike pose - v tc, v, no acceleration) at tc before the strike
+            D1 = (self.notice[:, None] - tc).clamp_min(self.dt)
+            s1 = (1 - (rr - tc) / D1).clamp(0.0, 1.0)
+            u1 = (s1 + c * s1 * (1 - s1) ** 3).clamp(0.0, 1.0)  # ahead of the quintic early, no acceleration added at its end
+            du1 = 1 + c * (1 - s1).square() * (1 - 4 * s1)
+            P = lambda x: x ** 3 * (10 - 15 * x + 6 * x * x)  # noqa: E731
+            dP = lambda x: 30 * x * x * (1 - x).square()  # noqa: E731
+            a1, b1 = P(u1), (-4 * u1 ** 3 + 7 * u1 ** 4 - 3 * u1 ** 5) * D1
+            da1, db1 = dP(u1) / D1 * du1, (-12 * u1 * u1 + 28 * u1 ** 3 - 15 * u1 ** 4) * du1
+            # recovery: quintic from (strike pose + v tc, v, no acceleration) at tc after the strike to rest at HOLD
+            D2 = (self.cfg.extra_recovery_s - tc).clamp_min(self.dt)
+            s2 = ((-rr - tc) / D2).clamp(0.0, 1.0)
+            brake = float(getattr(self.cfg, "extra_cruise_brake", 0.0))  # see TaskCfg.extra_cruise_brake
+            u2 = s2 + brake * s2 * (1 - s2).square()
+            du2 = 1 + brake * (1 - s2) * (1 - 3 * s2)
+            a2, b2 = 1 - P(u2), (u2 - 6 * u2 ** 3 + 8 * u2 ** 4 - 3 * u2 ** 5) * D2 / (1 + brake)
+            da2, db2 = -dP(u2) / D2 * du2, (1 - 18 * u2 * u2 + 32 * u2 ** 3 - 15 * u2 ** 4) * du2 / (1 + brake)
+            before, after = rr > tc, rr < -tc
+            # position = A * dq + B * v, velocity = dA * dq + dB * v; in the cruise: dq - v r, v
+            A = torch.where(before, a1, torch.where(after, a2, torch.ones_like(a1)))
+            B = torch.where(before, b1 - tc * a1, torch.where(after, b2 + tc * a2, -rr.expand_as(a1)))
+            dA = torch.where(before, da1, torch.where(after, da2, torch.zeros_like(a1)))
+            dB = torch.where(before, db1 - tc * da1, torch.where(after, db2 + tc * da2, torch.ones_like(a1)))
+            a, b, da, db = torch.where(on, A, a), torch.where(on, B, b), torch.where(on, dA, da), torch.where(on, dB, db)
+            moving = torch.where(on, (s2 < 1) | ~after, moving)
+            self._blend = a
+            w = getattr(self, "extra_ddq", None)
+            if w is not None:  # the strike acceleration: t^2 / 2 in the cruise, met by both quintics (pose, rate, acceleration)
+                w = w[i]
+                if free is not None and len(free) == len(row):
+                    w = w * (~free)[:, None]
+                if getattr(self.cfg, "extra_cruise_taper", False):
+                    # acceleration w (1 - x^4)^2, x = t / tc: velocity w tc (x - 2 x^5 / 5 + x^9 / 9), position
+                    # w tc^2 (x^2 / 2 - x^6 / 15 + x^10 / 90); at the ends 32 / 45 w tc and 4 / 9 w tc^2, no acceleration
+                    x = (-rr / tc.clamp_min(1e-6)).clamp(-1.0, 1.0)
+                    c1, dc1 = 4 / 9 * tc * tc * a1 - 32 / 45 * tc * b1, 4 / 9 * tc * tc * da1 - 32 / 45 * tc * db1
+                    c2, dc2 = 4 / 9 * tc * tc * a2 + 32 / 45 * tc * b2, 4 / 9 * tc * tc * da2 + 32 / 45 * tc * db2
+                    mid = (tc * tc * (0.5 * x * x - x ** 6 / 15 + x ** 10 / 90)).expand_as(a1)
+                    dmid = (tc * (x - 0.4 * x ** 5 + x ** 9 / 9)).expand_as(a1)
+                else:
+                    half = 0.5 * tc * tc
+                    c1 = half * a1 - tc * b1 + (0.5 * u1 ** 3 - u1 ** 4 + 0.5 * u1 ** 5) * D1 * D1
+                    dc1 = half * da1 - tc * db1 + (1.5 * u1 * u1 - 4 * u1 ** 3 + 2.5 * u1 ** 4) * D1 * du1
+                    # (the acceleration join of the recovery assumes the plain quintic: extra_cruise_brake goes with the taper)
+                    c2 = half * a2 + tc * b2 + (0.5 * u2 * u2 - 1.5 * u2 ** 3 + 1.5 * u2 ** 4 - 0.5 * u2 ** 5) * D2 * D2
+                    dc2 = half * da2 + tc * db2 + (u2 - 4.5 * u2 * u2 + 6 * u2 ** 3 - 2.5 * u2 ** 4) * D2
+                    mid, dmid = (0.5 * rr * rr).expand_as(a1), -rr.expand_as(a1)
+                C = torch.where(before, c1, torch.where(after, c2, mid))
+                dC = torch.where(before, dc1, torch.where(after, dc2, dmid))
+                zero = torch.zeros_like(a1)
+                straight = (torch.where(on, C, zero) * w, torch.where(on, dC, zero) * w)
         out = self.hold_ref[None].repeat(len(row), 1)
         q = out[:, 13:13 + NJ] + a * dq + b * v
+        rate = da * dq + db * v
+        if straight is not None:
+            q, rate = q + straight[0], rate + straight[1]
+        if getattr(self, "direct_window", None) is not None:
+            from .stroke_window import basis
+            bank_row, phase, fitted = self._direct_window_rows(i)
+            if free is not None and len(free) == len(row):
+                fitted = fitted & ~free
+            coeff = self.direct_window[bank_row, phase] * fitted[:, None, None]
+            offset, speed, _ = basis(-r, self.direct_window_centers, torch.clamp_min)
+            # The fit starts from the feasible, limited source teacher.
+            in_box = ((q > self.soft_lo) & (q < self.soft_hi)) | ((q == self.soft_lo) & (rate > 0)) | ((q == self.soft_hi) & (rate < 0))
+            rate = torch.where(in_box, rate, 0.)
+            q = q.clamp(self.soft_lo, self.soft_hi)
+            q[:, self.stroke_joints] += (offset[:,None] @ coeff).squeeze(1)
+            rate[:, self.stroke_joints] += (speed[:,None] @ coeff).squeeze(1)
         out[:, 13:13 + NJ] = torch.minimum(torch.maximum(q, self.soft_lo), self.soft_hi)
-        out[:, 13 + NJ:] = torch.where(moving, da * dq + db * v, torch.zeros_like(v))
+        if self.cfg.direct_rate_zero_at_limit:
+            interior = (q > self.soft_lo) & (q < self.soft_hi)
+            inward = ((q == self.soft_lo) & (rate > 0)) | ((q == self.soft_hi) & (rate < 0))
+            moving = moving & (interior | inward)
+        out[:, 13 + NJ:] = torch.where(moving, rate, torch.zeros_like(v))
         return out
 
     def tape(self):
@@ -1085,9 +1446,14 @@ class FourStrokeTask:
             # what the Planner got wrong about this stroke (TaskCfg.target_error): the early draw until the refinement
             live = (~startup & ~in_hold.bool()).float()[:, None]
             err = torch.where(((self.refine_at <= 0) | (tts > self.refine_at))[:, None], self.target_err, self.target_err_late) * live
+            if max(self.cfg.target_error) > 0 and self.cfg.target_stream_s > 0:  # the stream: an error that shrinks towards the strike
+                size = 0.1 + 0.9 * tts.clamp(0.0, 0.45) / 0.35
+                white = self.cfg.target_stream_white * self._randn(int(self.N), 3) if self.cfg.target_stream_white > 0 else 0.0
+                err = (self.target_z + white) * self._target_error * size[:, None] * live
             self._tape = dict(
                 ref=ref, tts=tts, in_hold=in_hold.float(), idle=startup.float(),
                 tpos=tpos, tvel=tvel, vin=self.q_vin[row], spin=self.q_spin[row],
+                retimed=self.rt_amp.clone(),  # by how much this stroke's strike has moved (s, + = later; TaskCfg.retime_probability)
                 table_edge=torch.where(self.direct, self.cfg.extra_table_edge_x, self.cfg.table_edge_x),
                 direct=self.direct.float(),
                 sign=torch.where(self.family % 2 == 0, 1.0, -1.0),
@@ -1108,6 +1474,8 @@ class FourStrokeTask:
                 handoff=torch.where(self.entry >= 0, handoff_weight(
                     self.entry.float() * self.dt, self.cfg.entry_handoff_s), torch.zeros_like(tts)),
             )
+            if self.timing_aim is not None:
+                self._tape["timing_aim"] = self.timing_aim[row]
         return self._tape
 
     def timed_out(self):
@@ -1332,6 +1700,21 @@ class FourStrokeTask:
         waist_qd = (s[:, 13 + NJ + waist] - ref[:, 13 + NJ + waist]).square().mean(-1)
         terms["waist_rest"] = cfg.waist_rest * rest * 0.5 * (
             torch.exp(-waist_q / cfg.waist_rest_std ** 2) + torch.exp(-waist_qd / cfg.waist_rest_speed_std ** 2))
+        if cfg.recovery_weight:
+            from .stroke_window import recovery_phase
+
+            phase = recovery_phase(-tts) * (1.0 - tape["in_hold"])
+            rate = s[:, 13 + NJ + self.stroke_joints]
+            # Allowed residual speed decreases smoothly; no pressure to brake at impact.
+            over = (rate.abs() / self.stroke_speed - (1.0 - 0.85 * phase[:, None])).clamp_min(0)
+            # A waist moving towards the ready pose already earns credit for recovery.
+            pitch_roll = self.stroke_joints[1:3]
+            projected = q[:, pitch_roll] + 0.08 * rate[:, 1:3] - tape["q0"][:, pitch_roll]
+            err = (projected.abs() - 0.04).clamp_min(0) / 0.12
+            # Pseudo-Huber keeps a restoring gradient even outside the joint range.
+            terms["follow_through"] = -cfg.recovery_weight * phase * (
+                (torch.sqrt(1 + over.square()) - 1).mean(-1)
+                + (torch.sqrt(1 + err.square()) - 1).mean(-1))
         feet = self.track[self.feet]
         slip = (bodies[3][:, feet, :2] - ref_bodies[3][:, feet, :2]).square().sum(-1).mean(-1)
         terms["feet_slip"] = cfg.feet_slip * tape["settled"] * torch.exp(-slip / cfg.feet_slip_std ** 2)
@@ -1349,15 +1732,26 @@ class FourStrokeTask:
             both = flight_landing(torch.cat((tape["tpos"], tape["tpos"])), torch.cat((v_exe, v_cmd)), torch.cat((w_exe, w_cmd)))
             land_err = (both[:len(v_exe)] - both[len(v_exe):]).square().sum(-1)  # one pass for the two flights
             terms["landing"] = cfg.landing * gate * k(land_err, cfg.landing_std, cfg.landing_fine_std)
+        face_rate = torch.cross(bodies[2][:, self.wrist], rnormal, dim=-1).norm(dim=-1)  # rad/s: how fast the face direction turns
+        if cfg.racket_steady > 0:
+            near = ((tts.abs() <= cfg.racket_steady_window_s + 1e-6) & (tape["in_hold"] < 0.5)).float()
+            share = torch.where(tape["family"] >= 2, cfg.racket_steady_step, 1.0)
+            terms["racket_steady"] = cfg.racket_steady * share * near * torch.exp(-face_rate.square() / cfg.racket_steady_std ** 2)
         depth = self.table_depth(bodies, cfg.table_clearance, soft=True, edge=edge)
         terms["table_keepout"] = cfg.table_keepout * (1 - torch.exp(-depth.square().sum(-1) / cfg.table_keepout_std ** 2))
         if s_prev is not None and q_exec is not None:
             demand = self.torque_demand(s_prev, q_exec)
-            terms["torque_limit"] = cfg.torque_limit * (demand - cfg.torque_limit_margin).clamp_min(0.0).square().sum(-1)
+            terms["torque_limit"] = cfg.torque_limit * torch.where(tape["family"] >= 2, cfg.torque_limit_step, 1.0) * (
+                demand - cfg.torque_limit_margin).clamp_min(0.0).square().sum(-1)
         else:
             demand = torch.zeros_like(q)
             terms["torque_limit"] = torch.zeros_like(rate)
         beyond = ((self.hard_lo + cfg.range_keepout_margin - q).clamp_min(0) + (q - self.hard_hi + cfg.range_keepout_margin).clamp_min(0)) * self.keepout
+        if cfg.range_keepout_lookahead_s > 0:
+            projected = projected_range_excess(q, s[:, 13 + NJ:], self.hard_lo, self.hard_hi,
+                                               cfg.range_keepout_lookahead_s, cfg.range_keepout_margin,
+                                               torch.clamp_min).abs() * self.keepout
+            beyond = torch.maximum(beyond, projected)
         terms["range_keepout"] = cfg.range_keepout * (1 - torch.exp(-beyond.square().sum(-1) / cfg.range_keepout_std ** 2))
         total = self.dt * sum(terms.values())
         if body_joints is not None:
@@ -1375,9 +1769,10 @@ class FourStrokeTask:
         if not detail:
             return total
         info = dict(terms=terms, racket_pos_err=(rpos - tape["tpos"]).norm(dim=-1),
+                    racket_along=((rpos - tape["tpos"]) * tnormal).sum(-1),  # signed, along the commanded velocity: < 0 = late
                     table_depth=self.table_depth(bodies, edge=edge).amax(-1),
                     racket_vel_err=(rvel - tvel).norm(dim=-1), racket_cos=cos, racket_approach=(rvel * rnormal).sum(-1),
-                    return_err=out_err.sqrt(), landing_err=land_err.sqrt(),
+                    return_err=out_err.sqrt(), landing_err=land_err.sqrt(), face_rate=face_rate,
                     torque_ratio=demand.amax(-1),
                     range_excess=(((self.hard_lo - q).clamp_min(0) + (q - self.hard_hi).clamp_min(0)) * self.active).amax(-1))
         return total, info
@@ -1440,6 +1835,11 @@ class FourStrokeTask:
         m["return_ok"] += (fam * (info["return_err"] < 0.3)[:, None]).sum(0)
         m["landing_err"] += (fam * info["landing_err"][:, None]).sum(0)
         m["landing_ok"] += (fam * (info["landing_err"] < 0.2)[:, None]).sum(0)
+        m["face_rate"] += (fam * info["face_rate"][:, None]).sum(0)
+        if "retime" in m and "retimed" in tape:  # strokes whose strike moved earlier / stayed / moved later
+            moved = torch.stack((tape["retimed"] < 0, tape["retimed"] == 0, tape["retimed"] > 0), -1).float() * strike[:, None].float()
+            m["retime"] += torch.stack(((moved).sum(0), (moved * comp[:, None]).sum(0), (moved * info["racket_along"][:, None]).sum(0),
+                               (moved * info["landing_err"][:, None]).sum(0), (moved * pos[:, None]).sum(0)))
         m["falls"] += terminated.float().sum()
         m["resets"] += (terminated | truncated).float().sum()
         swinging = (tape["in_hold"] < 0.5) & (tape["idle"] < 0.5)
@@ -1468,6 +1868,7 @@ class FourStrokeTask:
             "task/return_within_0p3_mps": m["return_ok"].sum() / total,
             "task/landing_err_m": m["landing_err"].sum() / total,  # predicted landing vs the commanded stroke's landing
             "task/landing_within_0p2_m": m["landing_ok"].sum() / total,
+            "task/face_rate_deg_s": math.degrees(1.0) * m["face_rate"].sum() / total,  # turning of the face direction at the strike tick
             "task/falls_per_step": m["falls"].sum() / max(1, m.get("steps", 0)) / self.N,
         }
         out["task/table_touch_rate"] = m["table"].sum() / total  # strokes whose blade, handle or hand dipped below the table top
@@ -1484,13 +1885,24 @@ class FourStrokeTask:
             out[f"{name}/strike_pos_err_m"] = m["pos_err"][f] / n[f]
             out[f"{name}/return_err_mps"] = m["return_err"][f] / n[f]
             out[f"{name}/landing_err_m"] = m["landing_err"][f] / n[f]
+            out[f"{name}/face_rate_deg_s"] = math.degrees(1.0) * m["face_rate"][f] / n[f]
             out[f"{name}/short_notice_strikes"] = m["short_strikes"][f].clone()
             out[f"{name}/short_notice_hit_rate"] = m["short_comp"][f] / m["short_strikes"][f].clamp_min(1)
             out[f"{name}/rush_hit_rate"] = m["rush_comp"][f] / m["rush_strikes"][f].clamp_min(1)
+        if "retime" in m:  # TaskCfg.retime_probability: strike moved earlier / not at all / later
+            rt = m["retime"]
+            for j, name in enumerate(("earlier", "unmoved", "later")):
+                c = rt[0, j].clamp_min(1)
+                out[f"retime/{name}_strikes"] = rt[0, j].clone()
+                out[f"retime/{name}_hit_rate"] = rt[1, j] / c
+                out[f"retime/{name}_along_m"] = rt[2, j] / c  # racket - target along the commanded velocity at the strike tick
+                out[f"retime/{name}_landing_err_m"] = rt[3, j] / c
+                out[f"retime/{name}_strike_pos_err_m"] = rt[4, j] / c
+            rt.zero_()
         steps = max(1, m.get("steps", 0))
         out.update({f"reward/{k}": v / steps for k, v in m["terms"].items()})
         for key in ("strikes", "pos", "comp", "vb", "pos_err", "vel_err", "normal_err", "short_strikes",
-                    "short_comp", "rush_strikes", "rush_comp", "return_err", "return_ok", "landing_err", "landing_ok", "table", "falls", "resets",
+                    "short_comp", "rush_strikes", "rush_comp", "return_err", "return_ok", "landing_err", "landing_ok", "face_rate", "table", "falls", "resets",
                     "torque", "torque_stroke", "stroke_ticks", "beyond"):
             m[key].zero_()
         m["terms"], m["steps"] = {}, 0

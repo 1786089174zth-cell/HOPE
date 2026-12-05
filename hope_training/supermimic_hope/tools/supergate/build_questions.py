@@ -115,6 +115,197 @@ def jacobian(fn, q, eps=1e-4):
 
 
 @torch.no_grad()
+def strike_velocity(strike_q, vel, side, step=None, assets=ASSETS, device="cpu", speed_cost=SPEED_COST, speed=SPEED, steady=0.0, with_turn=False,
+                    straight=0.0, straight_iterations=6, with_arc=False):
+    """The strike joint velocity alone, for poses already solved: ``strike_q`` (N, 31) offsets from HOLD as ``solve``
+    returns them, racket velocity ``vel`` (N, 3). Returns the joint velocity (N, 31), the racket velocity residual
+    (N,) and each waist / arm joint's share of the racket velocity along the stroke (N, 10): the same least weighted
+    norm as in ``solve``, with ``speed_cost`` and the speed limits ``speed`` (rad/s; 0.9 of them is used).
+
+    ``steady`` > 0 (2026-11-27): the joint velocity is also asked to leave the racket's face direction where it is.
+    The least-norm solution swings the forearm about the elbow with the wrist still, so the face turns with it
+    (measured in Gate3: 220 deg/s at the strike for ft48 137000, 65 deg/s for main's model14200best, whose wrist
+    turns against the arm); a face that is turning lands the ball elsewhere when the strike is a few milliseconds
+    off. The rate of the face normal, J_n dq, is added to the norm with this weight (per rad/s, in the units of the
+    cost-scaled joint rates): the racket velocity is still met exactly, the face rate is traded against joint speed.
+    ``with_turn`` adds a fourth return value: the face normal's rate (N,), rad/s.
+
+    ``straight`` > 0 (2026-11-28): the joint velocity is also asked to carry the racket along a straight line at a
+    constant speed. A stroke that swings about one joint turns the racket's velocity at that joint's rate: with the
+    joint velocity held, the velocity of the bank's steep stand backhands (commanded elevation above 20 deg) turns up
+    1.8 deg per 10 ms, 3.0 deg after the steady-face re-solve (tools/supergate/strike_arc.py); Gate3: ft48 137000 /
+    ft89 159000 0.9-1.5 deg per 10 ms through the strike, main's model14200best 0.0-0.2. The robot's racket is
+    13-19 ms ahead of its schedule, and it is on the steep commands that the robot's racket is 6-8 deg steeper and
+    26-37% faster than commanded and the returns fly long (tools/real/elevation_bins.py). The racket's acceleration
+    with the joint velocity held, d/dt (J(q) dq), is added to the norm with this weight (per m/s^2); it is quadratic
+    in dq, so the solution above is refined by ``straight_iterations`` Gauss-Newton steps (racket velocity still met
+    exactly, speed limits as above). ``with_arc`` adds that acceleration (N, 3), m/s^2, as the last return value."""
+    torch.set_default_device(device)
+    racket = Racket()
+    racket.kin.to(device)
+    clips = [np.load(assets / f"{name}.npz") for name in ("stand_forehand", "stand_backhand")]
+    hold = torch.zeros(75)
+    hold[0:3], hold[3:7] = torch.tensor(clips[1]["body_pos_w"][0, 0]).float(), torch.tensor(clips[1]["body_quat_w"][0, 0]).float()
+    hold[13:44] = torch.tensor(clips[1]["joint_pos"][0]).float()
+    cols = torch.tensor(WAIST + ARM)
+    vel = torch.tensor(vel, dtype=torch.float32)
+    side = torch.tensor(side)
+    n = len(vel)
+    root = hold[0:7].repeat(n, 1)
+    if step is not None and np.any(step):
+        steps = [np.load(assets / f"{name}.npz") for name in ("step_forehand", "step_backhand")]
+        at_strike = torch.tensor(np.stack([np.concatenate((c["body_pos_w"][60, 0], c["body_quat_w"][60, 0])) for c in steps]), dtype=torch.float32)
+        root = torch.where(torch.tensor(np.asarray(step, bool))[:, None], at_strike[side], root)
+    sign = torch.where(side == 0, 1.0, -1.0)
+    q = hold[13:44][cols][None] + torch.tensor(strike_q, dtype=torch.float32)[:, cols]
+
+    def state(dq):
+        s = hold.repeat(n, 1)
+        s[:, 0:7] = root
+        s[:, 13 + cols] = q
+        s[:, 44 + cols] = dq
+        return s
+
+    cost = torch.tensor(speed_cost)
+    Jv = jacobian(lambda dq: racket(state(dq), sign)[2], torch.zeros_like(q), eps=1e-2) / cost
+    limit = 0.9 * torch.tensor(speed)
+    dq, free = torch.zeros_like(q), torch.ones_like(q)
+    Jn = None
+    if steady > 0 or with_turn:
+
+        def normal(qq):
+            s = hold.repeat(n, 1)
+            s[:, 0:7] = root
+            s[:, 13 + cols] = qq
+            return racket(s, sign)[1]
+
+        Jn = jacobian(normal, q, eps=1e-3) / cost  # d(face normal)/dt = Jn (cost dq)
+    for _ in range(4):  # what a joint at its speed limit cannot give is asked of the others
+        rest = vel - (Jv * cost @ dq[:, :, None])[:, :, 0]
+        Jf = Jv * free[:, None, :]
+        if steady > 0:
+            # min |x|^2 + steady^2 |Jn (x_now + x)|^2 over the free joints, with Jf x = rest (x = cost * increment)
+            Jnf = Jn * free[:, None, :]
+            metric = torch.eye(q.shape[1]) + steady ** 2 * Jnf.transpose(1, 2) @ Jnf
+            turning = (Jn @ (cost * dq)[:, :, None])  # the face rate of the joints already set
+            pull = steady ** 2 * Jnf.transpose(1, 2) @ turning
+            MiJt = torch.linalg.solve(metric, Jf.transpose(1, 2))
+            Mip = torch.linalg.solve(metric, pull)
+            lam = torch.linalg.solve(Jf @ MiJt + 1e-4 * torch.eye(3), rest[:, :, None] + Jf @ Mip)
+            dq = dq + (MiJt @ lam - Mip)[:, :, 0] * free / cost
+        else:
+            dq = dq + (Jf.transpose(1, 2) @ torch.linalg.solve(Jf @ Jf.transpose(1, 2) + 1e-4 * torch.eye(3), rest[:, :, None]))[:, :, 0] / cost
+        free = free * (dq.abs() < limit).float()
+        dq = torch.minimum(torch.maximum(dq, -limit), limit)
+
+    def accel(dqq, h=0.01):  # the racket's acceleration with the joint velocity held: the arc of the stroke
+        ahead, behind = hold.repeat(n, 1), hold.repeat(n, 1)
+        for s, k in ((ahead, h), (behind, -h)):
+            s[:, 0:7] = root
+            s[:, 13 + cols] = q + k * dqq
+            s[:, 44 + cols] = dqq
+        return (racket(ahead, sign)[2] - racket(behind, sign)[2]) / (2 * h)
+
+    if straight > 0:
+        eye = torch.eye(q.shape[1])
+        for _ in range(straight_iterations):
+            # min |x0 + x|^2 + steady^2 |Jn (x0 + x)|^2 + straight^2 |a0 + A x|^2 over the free joints, Jf x = rest
+            a0 = accel(dq)
+            A = jacobian(accel, dq, eps=1e-2) / cost
+            x0 = cost * dq
+            Jf, Af = Jv * free[:, None, :], A * free[:, None, :]
+            H = 1.05 * eye + straight ** 2 * Af.transpose(1, 2) @ Af
+            g = (free * x0)[:, :, None] + straight ** 2 * Af.transpose(1, 2) @ a0[:, :, None]
+            if steady > 0:
+                Jnf = Jn * free[:, None, :]
+                H = H + steady ** 2 * Jnf.transpose(1, 2) @ Jnf
+                g = g + steady ** 2 * Jnf.transpose(1, 2) @ (Jn @ x0[:, :, None])
+            rest = vel - (Jv * cost @ dq[:, :, None])[:, :, 0]
+            HiJt = torch.linalg.solve(H, Jf.transpose(1, 2))
+            Hig = torch.linalg.solve(H, g)
+            lam = torch.linalg.solve(Jf @ HiJt + 1e-4 * torch.eye(3), rest[:, :, None] + Jf @ Hig)
+            dq = dq + (HiJt @ lam - Hig)[:, :, 0] * free / cost
+            free = free * (dq.abs() < limit).float()
+            dq = torch.minimum(torch.maximum(dq, -limit), limit)
+        for _ in range(2):  # the racket velocity once more after the last clamp
+            rest = vel - (Jv * cost @ dq[:, :, None])[:, :, 0]
+            Jf = Jv * free[:, None, :]
+            dq = dq + (Jf.transpose(1, 2) @ torch.linalg.solve(Jf @ Jf.transpose(1, 2) + 1e-4 * torch.eye(3), rest[:, :, None]))[:, :, 0] / cost
+            free = free * (dq.abs() < limit).float()
+            dq = torch.minimum(torch.maximum(dq, -limit), limit)
+    arc = accel(dq).cpu().numpy() if with_arc else None
+    got = racket(state(dq), sign)[2]
+    direction = vel / vel.norm(dim=-1, keepdim=True)
+    share = ((Jv * cost) * dq[:, None, :] * direction[:, :, None]).sum(1) / vel.norm(dim=-1, keepdim=True)
+    full = torch.zeros(n, 31)
+    full[:, cols] = dq
+    torch.set_default_device("cpu")
+    out = (full.cpu().numpy(), (got - vel).norm(dim=-1).cpu().numpy(), share.cpu().numpy())
+    if with_turn:
+        out += ((Jn @ (cost * dq)[:, :, None])[:, :, 0].norm(dim=-1).cpu().numpy(),)
+    return out + (arc,) if with_arc else out
+
+
+@torch.no_grad()
+def strike_acceleration(strike_q, strike_dq, side, step=None, assets=ASSETS, device="cpu", cost=SPEED_COST, cap=0.0, times=(0.01, 0.02, 0.04),
+                        speed=None, cruise=0.04):
+    """The strike joint acceleration that carries the racket straight through the strike at a constant speed:
+    ``strike_q`` (N, 31) offsets from HOLD, ``strike_dq`` (N, 31). With the joint velocity held the racket follows an
+    arc (acceleration a0 = d/dt(J) dq); the least weighted-norm ddq with J ddq = -a0 cancels it (weights ``cost``, as
+    ``SPEED_COST``). ``cap`` > 0 limits each joint, rad/s^2; ``speed`` (rad/s, waist then arm) limits it so that the
+    joint is within 0.95 of its speed limit at both ends of a cruise of ``cruise`` seconds; what a joint at its limit
+    cannot give is asked of the others. Returns ddq
+    (N, 31) and, for the checks, the racket velocity along strike pose + dq t + ddq t^2 / 2 at -t and +t for each of
+    ``times``, without and with ddq: two arrays (N, len(times), 2, 3). Used by ``core/task.py`` ``_direct`` inside
+    the cruise (``TaskCfg.extra_cruise_s``); see ``strike_velocity`` (``straight``) for why."""
+    torch.set_default_device(device)
+    racket = Racket()
+    racket.kin.to(device)
+    clips = [np.load(assets / f"{name}.npz") for name in ("stand_forehand", "stand_backhand")]
+    hold = torch.zeros(75)
+    hold[0:3], hold[3:7] = torch.tensor(clips[1]["body_pos_w"][0, 0]).float(), torch.tensor(clips[1]["body_quat_w"][0, 0]).float()
+    hold[13:44] = torch.tensor(clips[1]["joint_pos"][0]).float()
+    cols = torch.tensor(WAIST + ARM)
+    n = len(strike_q)
+    side = torch.tensor(side)
+    root = hold[0:7].repeat(n, 1)
+    if step is not None and np.any(step):
+        steps = [np.load(assets / f"{name}.npz") for name in ("step_forehand", "step_backhand")]
+        at_strike = torch.tensor(np.stack([np.concatenate((c["body_pos_w"][60, 0], c["body_quat_w"][60, 0])) for c in steps]), dtype=torch.float32)
+        root = torch.where(torch.tensor(np.asarray(step, bool))[:, None], at_strike[side], root)
+    sign = torch.where(side == 0, 1.0, -1.0)
+    q = hold[13:44][cols][None] + torch.tensor(strike_q, dtype=torch.float32)[:, cols]
+    dq = torch.tensor(strike_dq, dtype=torch.float32)[:, cols]
+
+    def velocity(qq, dqq):
+        s = hold.repeat(n, 1)
+        s[:, 0:7] = root
+        s[:, 13 + cols] = qq
+        s[:, 44 + cols] = dqq
+        return racket(s, sign)[2]
+
+    weight = torch.tensor(cost)
+    Jv = jacobian(lambda d: velocity(q, d), torch.zeros_like(q), eps=1e-2) / weight
+    h = 0.01
+    a0 = (velocity(q + h * dq, dq) - velocity(q - h * dq, dq)) / (2 * h)
+    room = torch.full_like(q, cap if cap > 0 else 1e9)
+    if speed is not None:
+        room = torch.minimum(room, ((0.95 * torch.tensor(speed) - dq.abs()) / cruise).clamp_min(0.0))
+    ddq, free = torch.zeros_like(q), torch.ones_like(q)
+    for _ in range(4):
+        rest = -a0 - (Jv * weight @ ddq[:, :, None])[:, :, 0]
+        Jf = Jv * free[:, None, :]
+        ddq = ddq + (Jf.transpose(1, 2) @ torch.linalg.solve(Jf @ Jf.transpose(1, 2) + 1e-4 * torch.eye(3), rest[:, :, None]))[:, :, 0] / weight
+        free = free * (ddq.abs() < room).float()
+        ddq = torch.minimum(torch.maximum(ddq, -room), room)
+    along = lambda w: torch.stack([torch.stack([velocity(q + k * t * dq + 0.5 * t * t * w, dq + k * t * w) for k in (-1.0, 1.0)], 1) for t in times], 1)  # noqa: E731
+    held, straight = along(torch.zeros_like(ddq)).cpu().numpy(), along(ddq).cpu().numpy()
+    full = torch.zeros(n, 31)
+    full[:, cols] = ddq
+    torch.set_default_device("cpu")
+    return full.cpu().numpy(), held, straight
+
+
 def solve(pos, vel, side, assets=ASSETS, iterations=150, device="cpu", seed_pose=None, step=None, margin=LIMIT_MARGIN, cost=COST):
     """Strike pose and joint velocity as offsets from HOLD, (N, 31) each, and the residuals
     (position m, face deg, velocity m/s, largest joint offset rad). Rows with ``step`` are solved with the

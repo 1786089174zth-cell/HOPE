@@ -16,9 +16,6 @@ defaults are the earlier pyramidal contact and no handoff, so older numbers stay
 draws only questions above 1.12 m; both are off by default. ``plane=1`` scores only questions on the
 0.58 m deploy plane, ``edge=1`` only those next to the forehand/backhand boundary, ``push=1`` adds the
 training's random pushes (about one per 8 s per robot, up to 0.4 m/s).
-``target_error=0.030,0.033,0.035`` tells the actor a strike that is off by that much (s, m y, m z at 0.40 s of
-notice; the Planner's prediction error on the real sessions of 2026-11-21) while the strike is scored where the
-ball is; ``refine=0.12,0.18`` replaces the error by a small one that long before the strike (TaskCfg.target_error).
 """
 
 from __future__ import annotations
@@ -96,11 +93,7 @@ def main(argv=None):
     cfg.task.mocap_dropout_rate = float(opts.get("mocap_dropout", 0.0))
     extra = float(opts.get("extra", 0.0))  # share of questions from the Supergate question file (scored as rush)
     cfg.task.extra_probability = extra
-    cfg.task.extra_bank = opts.get("extra_bank", cfg.task.extra_bank or "assets/supergate_questions_s1.npz") if extra > 0 else ""
-    # The Planner's prediction error (``target_error=0.030,0.033,0.035``: what the real sessions showed) and its
-    # refinement before the strike (``refine=0.12,0.18``: seconds before the strike); both off unless asked for.
-    cfg.task.target_error = tuple(float(x) for x in opts["target_error"].split(",")) if "target_error" in opts else (0.0, 0.0, 0.0)
-    cfg.task.target_refine_tts = tuple(float(x) for x in opts["refine"].split(",")) if "refine" in opts else (0.0, 0.0)
+    cfg.task.extra_bank = opts.get("extra_bank", cfg.task.extra_bank or "assets/general_questions_v1_g1234_urdf2_home058_split034.npz") if extra > 0 else ""
     contact, handoff = apply_physics(cfg, opts)
     # The plane pool is pinned like the other question settings; ``plane=1`` scores only the deploy
     # plane the bank is named after (strike 0.555-0.58 m ahead of the station).
@@ -131,9 +124,6 @@ def main(argv=None):
     name = (f"evaluation_{payload['iteration']}{'' if short == 0 else '_short_notice'}{'' if low == 0 else '_low_ball'}"
             f"{'' if jitter == 0 else '_jitter'}{'' if contact == 'pyramidal' else '_' + contact}"
             f"{'' if handoff == 0 else '_handoff'}{'' if rush == 0 else '_rush'}{'' if high == 0 else '_high_ball'}{'' if edge == 0 else '_edge'}{'' if extra == 0 else '_extra'}{'' if cfg.task.mocap_dropout_rate == 0 else '_mocap'}{'' if plane == 0 else '_plane'}{'_push' if trainer.push_eval else ''}.json")
-    if "target_error" in opts:
-        name = name.replace(".json", "_perr" + ("_refine" if "refine" in opts else "") + ".json")
-        result.update(target_error=list(cfg.task.target_error), target_refine_tts=list(cfg.task.target_refine_tts))
     out = Path(opts["out"]) if "out" in opts else path.with_name(name)
     out.write_text(json.dumps(result, indent=2))
     for k, v in result.items():

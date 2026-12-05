@@ -34,10 +34,7 @@ done
 patch -d "$TREE" -p1 --no-backup-if-mismatch < "$HERE/admission.patch"
 python3 "$HERE/bands.py" "$TREE/a3_deploy/a3_deploy_example/scripts/supergate/native/native_batch.cpp"  # SUPERGATE_FH_BAND / _BH_BAND
 python3 "$HERE/hand.py" "$RUN"  # SUPERGATE_LEFT_HAND: the gripper the deployed robot carries
-python3 "$HERE/hit_scale.py" "$TREE/a3_deploy/a3_deploy_example/scripts/supergate/native/native_batch.cpp"  # SUPERGATE_HIT_SPEED_SCALE: the field Planner's operator scale
-python3 "$HERE/actuators.py" "$RUN"  # SUPERGATE_ACTUATORS: actuators identified on the robot (tools/real/replay_joints.py --fit)
-python3 "$HERE/commit_gate.py" "$TREE/a3_deploy/a3_deploy_example/scripts/supergate/native/native_batch.cpp"  # SUPERGATE_COMMIT_X / _POLICY_LEAD / _BALL_NOISE: commit before the net
-PY="$REPO/.venv/bin/python"
+PY="${SUPERGATE_PYTHON:-$REPO/.venv/bin/python}"  # needs a MuJoCo that ships mujoco/mjbatch.h (4.0.1 here)
 ORT="$REPO/a3_deploy/a3_deploy_example/thirdparty/onnxruntime/onnxruntime-linux-x64-1.19.2"
 "$PY" "$TREE/a3_deploy/a3_deploy_example/scripts/supergate/build.py" --ort-root "$ORT" --output "$TREE/build"
 echo "Supergate: $TREE/a3_deploy/a3_deploy_example/scripts/supergate  library: $TREE/build/native_batch.so"

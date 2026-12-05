@@ -14,6 +14,7 @@ import torch
 from torch import nn
 
 from .dynamics import state_loss
+from .landing_timing import trajectory_penalties
 
 
 @dataclass
@@ -247,6 +248,8 @@ class PolicyLearner:
             reward_options["body_joints"] = (self.actor.net.upper_joints, self.actor.net.lower_joints)
         survival = torch.ones_like(ret)
         feats, rewards, dones = [], [], []
+        timing = task.cfg.landing_timing_weight > 0
+        states, discounts = [s], []
         # Reference kinematics of the whole window in one batched pass.
         ref_bodies = task.reference_bodies(b["tape"]["ref"])
         # Entry handoff: inside it the model is driven by the blended command (task.handoff).
@@ -268,6 +271,9 @@ class PolicyLearner:
                             s_prev=s_prev, q_exec=q_exec, **reward_options)
             d = task.term_prob(s, nxt)
             discount = cfg.gamma ** t * survival
+            if timing:
+                states.append(s)
+                discounts.append(discount)
             if by_body:
                 r, upper, lower = r
                 upper_local = upper_local + discount * upper
@@ -278,11 +284,16 @@ class PolicyLearner:
             dones.append(d.detach())
             history = torch.cat((history[:, 1:], frame[:, None].detach()), 1) if history.shape[1] else history
             a_prev2, a_prev, q_prev = a_prev, a, q_cmd
+        rewards = torch.stack(rewards)
+        if timing:
+            penalty = trajectory_penalties(task, torch.stack(states, 1), b["tape"]).T
+            ret = ret - (torch.stack(discounts) * penalty).sum(0)
+            rewards = rewards - penalty.detach()
         last = {k: v[:, H] for k, v in b["tape"].items()}
         last_feat = task.critic_obs(s, a_prev, last, ctx)
         value = self.critic(last_feat).clamp(max=self.v_max)
         ret = ret + cfg.gamma ** H * survival * value
-        rollout = ret, torch.stack(feats), torch.stack(rewards), torch.stack(dones), last_feat.detach(), survival.detach()
+        rollout = ret, torch.stack(feats), rewards, torch.stack(dones), last_feat.detach(), survival.detach()
         return rollout, (upper_local, lower_local)
 
     def update(self, b):

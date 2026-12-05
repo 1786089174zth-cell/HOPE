@@ -61,6 +61,23 @@ class SimCfg:
     # the context of the checkpoints before this existed.
     actuator_fit: str = ""
     actuator_blend: tuple[float, float] = (-0.25, 1.25)
+    # Where the nominal worlds sit on that scale (2026-11-29). A policy cannot tell the MJCF's actuators from the robot's
+    # within a stroke, so one trained over the whole range settles between them: ft89 159000 (fit3, blend -0.25..1.25,
+    # a quarter of the worlds nominal = MJCF) drives the racket at 0.92 of the commanded speed on the MJCF plant and
+    # 6 deg steep on the fit3 plant. The robot's own commands replayed open loop (tools/real/replay_speed.py) give a
+    # racket 5-45% slower than the robot's on the MJCF plant and 0-9% on fit6 (right arm x0.82, waist roll damped),
+    # most on the steep and short-notice strokes whose returns fly long on the robot. With ``actuator_nominal`` = 1 and
+    # a blend range around 1 the worlds are the robot's as far as it is known. 0 = the nominal worlds are the MJCF's.
+    actuator_nominal: float = 0.0
+    # The right arm's weight (2026-11-28). At rest between strokes the robot holds its right shoulder and elbow with
+    # 0.81-0.83 of the MJCF's gravity torque (tools/real/static_gravity.py, 2604 rests of the sessions of 2026-11-21 / 23;
+    # a Gate3 trace gives 0.96-1.04): the model's right arm is about 18% heavier than the robot's, outside
+    # ``link_mass_scale``. Each world scales the mass and inertia of right_shoulder_pitch_Link .. right_wrist_yaw_Link
+    # (racket included) by a factor drawn from ``right_arm_mass_scale``; the nominal worlds get
+    # ``right_arm_mass_nominal``. Drawn after everything else, so the other parameters of a world are what they were;
+    # not in the world model's context. (1, 1) and 1 = unchanged.
+    right_arm_mass_scale: tuple[float, float] = (1.0, 1.0)
+    right_arm_mass_nominal: float = 1.0
     # Foot-floor friction model. Gate3's plant runs MuJoCo's no-slip pass, which MuJoCo-Warp lacks;
     # under the pyramidal cone a loaded sole then creeps under a steady side force (a 0.27 m stance
     # reached the 0.47 m HOLD width in 10 s by creep alone, where Gate3 stays put). The elliptic cone
@@ -69,6 +86,10 @@ class SimCfg:
     impratio: float = 10.0
     nconmax: int = 48
     njmax: int = 160
+
+
+RIGHT_ARM_BODIES = ("right_shoulder_pitch_Link", "right_shoulder_roll_Link", "right_shoulder_yaw_Link", "right_elbow_Link",
+                    "right_wrist_roll_Link", "right_wrist_pitch_Link", "right_wrist_yaw_Link")
 
 
 class WarpSim:
@@ -179,7 +200,7 @@ class WarpSim:
             fitted = json.loads(Path(cfg.actuator_fit).read_text())["params"]["joints"]
             lo, hi = cfg.actuator_blend
             u = unit(keep_nominal=False)
-            lam = torch.where(nominal, torch.zeros(N), spread(u, cfg.actuator_blend))
+            lam = torch.where(nominal, torch.full((N,), float(cfg.actuator_nominal)), spread(u, cfg.actuator_blend))
             self.blend = lam.to(dev)
             self.ctx = torch.cat((self.ctx, (((lam - 0.5 * (lo + hi)) / max(0.5 * (hi - lo), 1e-9))[:, None]).to(dev)), -1)
             self.fit_kp = torch.ones(a3.NJ, device=dev)
@@ -193,6 +214,13 @@ class WarpSim:
                     array[:, dof] *= (1.0 + self.blend * (float(factors.get(key, 1.0)) - 1.0)).clamp_min(1e-3)
                 self.fit_kp[j] = float(factors.get("kp", 1.0))
             alpha = alpha * (1.0 + self.blend[:, None] * (self.fit_kp[None] - 1.0))
+        if cfg.right_arm_mass_scale != (1.0, 1.0) or cfg.right_arm_mass_nominal != 1.0:
+            arm = torch.as_tensor([model.body(n).id for n in RIGHT_ARM_BODIES], device=dev)
+            drawn = spread(unit(keep_nominal=False), cfg.right_arm_mass_scale)
+            factor = torch.where(nominal, torch.full_like(drawn, cfg.right_arm_mass_nominal), drawn).to(dev)
+            mass[:, arm] *= factor[:, None]
+            inertia[:, arm] *= factor[:, None, None]
+            self.right_arm_factor = factor
         # kp' = kp * alpha; kd' = kd_message * beta (the MJCF passive joint damping stays as it is, or is blended above).
         kp = torch.as_tensor(a3.KP, dtype=torch.float32, device=dev)[None] * alpha
         kd = torch.as_tensor(a3.KD, dtype=torch.float32, device=dev)[None] * beta
