@@ -44,6 +44,7 @@ class TrainCfg:
     lr_decay_iters: int = 250_000
     log_interval: int = 20
     save_interval: int = 1000
+    save_first: bool = False
     keep_periodic: int = 0  # 0 keeps all periodic checkpoints
     out: str | None = None
     run_name: str = "four_stroke"
@@ -259,7 +260,7 @@ class Trainer:
                             "task/torque_at_limit_stroke_tick_rate", "task/joint_beyond_range_tick_rate",
                             "time/collect_s", "time/world_model_s", "time/policy_s")
                     print("[supermimic] " + " ".join(f"{k}={row[k]:.4g}" for k in keys if row.get(k) is not None), flush=True)
-                if self.iteration % cfg.save_interval == 0 or self.iteration == cfg.max_iterations:
+                if (cfg.save_first and self.iteration == 1) or self.iteration % cfg.save_interval == 0 or self.iteration == cfg.max_iterations:
                     self.save(out / f"model_{self.iteration}.pt")
                     if cfg.keep_periodic > 0:
                         periodic = [p for p in out.glob("model_*.pt") if p.stem[6:].isdecimal()]

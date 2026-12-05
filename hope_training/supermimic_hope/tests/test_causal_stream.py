@@ -75,20 +75,21 @@ def test_contact_reward_does_not_credit_an_off_blade_ball():
 
 
 @pytest.mark.skipif(not os.environ.get("HOPE_CAUSAL_REPLAY_BINARY"), reason="native replay binary required")
-def test_native_command_prefix_is_independent_of_future_exposures():
+@pytest.mark.parametrize("mode", ["first-valid", "first-valid-ft48-spin"])
+def test_native_command_prefix_is_independent_of_future_exposures(mode):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/real"))
     from causal_bank import launches, camera_tracks, native
 
     _, _, _, p, v, w, _, _ = launches(2, 17, "train")
     tracks, _, _ = camera_tracks(p, v, w, 1.0, 18)
     for track in tracks:
-        original = native(os.environ["HOPE_CAUSAL_REPLAY_BINARY"], track, "first-valid")
+        original = native(os.environ["HOPE_CAUSAL_REPLAY_BINARY"], track, mode)
         if len(original) < 4:
             continue
         k = int(round(original[1, 0] * 300)) + 1
         changed = track.copy()
         changed[k:, 1] += np.arange(len(track) - k) * 0.001
-        alternate = native(os.environ["HOPE_CAUSAL_REPLAY_BINARY"], changed, "first-valid")
+        alternate = native(os.environ["HOPE_CAUSAL_REPLAY_BINARY"], changed, mode)
         prefix = original[:, 0] < k / 300
         np.testing.assert_array_equal(original[prefix], alternate[alternate[:, 0] < k / 300])
         assert original[prefix, 13].any()

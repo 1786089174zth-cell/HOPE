@@ -56,10 +56,10 @@ int main(int argc, char** argv) {
 
   if (argc == 5) {
     const double y = std::stod(argv[2]);
-    packet(1, y, 1.8, .35);
+    packet(1, y, 1.8, .24);
     step();
     require(runner.last_obs_unsafe()[81] == std::stoi(argv[4]), "wrong six-stroke code or rejected edge");
-    packet(2, y < -.275 ? -.29 : .09, 1.8, .3);
+    packet(2, y < -.275 ? -.29 : .09, 1.8, .20);
     step();
     require(runner.last_obs_unsafe()[81] == std::stoi(argv[4]), "same-side revision changed locked stroke");
     std::cout << "MIXED_SIX_PASS " << y << " " << argv[3] << " " << argv[4] << "\n";

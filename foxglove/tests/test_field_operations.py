@@ -268,10 +268,10 @@ class LifecycleModeTest(unittest.TestCase):
         selected = self.root / "var/lib/hope-lifecycle/policy-models/selected.json"
         selected.parent.mkdir(parents=True)
         self.assertEqual(backend._packetizer_profile_env(), "HOPE_PACKETIZER_PROFILE=default")
-        for model in ("model23700", "model54000", "model137000", "model159000", "model14200best"):
+        for model in ("model23700", "model54000", "model137000", "model159000", "modelmixedsix", "model14200best"):
             with self.subTest(model=model):
                 selected.write_text(json.dumps({"model": model}))
-                profile = "default" if model == "model14200best" else model
+                profile = {"model14200best": "default", "modelmixedsix": "dual_causal_stream"}.get(model, model)
                 self.assertEqual(backend._packetizer_profile_env(), "HOPE_PACKETIZER_PROFILE=" + profile)
 
     def test_pure_start_and_stop_need_no_laptop_base_planner_or_mocap(self):

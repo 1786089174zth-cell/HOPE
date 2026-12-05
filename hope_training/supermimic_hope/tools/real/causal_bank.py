@@ -128,8 +128,8 @@ def camera_tracks(p, v, spin, noise_mm, seed):
     return np.stack(samples, axis=1), truth, incoming
 
 
-def native(binary, points, mode):
-    args = [
+def replay_command(binary, mode):
+    return [
         binary,
         CONFIG / "return_physics.yaml",
         CONFIG / "ball_physics_ppq004_20261020.yaml",
@@ -140,8 +140,11 @@ def native(binary, points, mode):
         "0.35",
         mode,
     ]
+
+
+def native(binary, points, mode):
     data = np.column_stack((np.arange(len(points)) / 300, points)).astype(np.float64)
-    result = subprocess.run(args, input=data.tobytes(), stdout=subprocess.PIPE, check=True)
+    result = subprocess.run(replay_command(binary, mode), input=data.tobytes(), stdout=subprocess.PIPE, check=True)
     return np.frombuffer(result.stdout, np.float64).reshape(-1, 17)
 
 

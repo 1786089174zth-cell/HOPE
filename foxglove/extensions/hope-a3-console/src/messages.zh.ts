@@ -281,6 +281,7 @@ export const zh = {
   "hopeA3Console.model19000Note": "GRU 接球模型；仅 OptiTrack，无发球",
   "hopeA3Console.model26500ReceiveOnly": "26500 · 仅接球",
   "hopeA3Console.model23700Best": "23700 Best · speed104 · 移动 · 仅接球",
+  "hopeA3Console.modelmixedsix": "六动作双 MLP · 仅接球",
   "hopeA3Console.model159000": "FT89 159000 · 仅接球",
   "incoming.title": "来球预测",
   "incoming.pre_net": "过网前发令 · 2.2 m",

@@ -118,9 +118,9 @@ For the full recorded-clip and direct-bank evaluations, supply the data listed i
 | −0.12 < y ≤ 0.10 | 左移重心反手 | 6 |
 | y > 0.10 | 跨步反手 | 4 |
 
-这些分界是初始路由参数。三个新动作的锁定时限采用示范准备时长，待训练后的策略和真机验证。导出命令 `python tools/build_bundle.py CHECKPOINT OUTPUT` 会生成六动作 ONNX 和与之匹配的 `planner/mixed_six.json`。Runner 需使用本分支的六动作版本，视觉侧的逐帧首包配置为 `dual_causal_stream`。
+这些分界是初始路由参数。锁手同时考虑连续两包的横向不确定区间、当前动作的剩余准备时间和首包到达时测得的姿态。三种起始姿态、六个动作在 MuJoCo 中共做 6,336 次配对试验。相对同一起点、0.90 秒完整准备的拍位、拍速、拍面朝向和直立结果，各组达到 80% 基准的最短提前量为 0.32 至 0.60 秒。这些时限衡量动作准备能力，策略实际回球率需用训练后的权重另测。[分组试验](../whole_body_tracking/assets/mixed_six_ft48/flights/motor_notice.csv)导出命令 `python tools/build_bundle.py CHECKPOINT OUTPUT` 会生成六动作 ONNX 和与之匹配的 `planner/mixed_six.json`。Runner 需使用本分支的六动作版本，视觉侧的逐帧首包配置为 `dual_causal_stream`。
 
-训练默认 60% 按教授原题练习、40% 读取已重建的 HOPE 来球和原生 Planner 指令序列。教授原文件记录击球目标、来球速度、旋转和预告时长。这部分直接使用源指令。逐帧修正来自具备因果回放的第二组。两组在训练和评估中分别取训练集或留出集。教授题库的 271,976 条合格记录全部保留，其中 217,528 条训练、54,448 条留出。训练先按六类动作抽样，在各动作中按有球的横向和高度格抽样。教授训练题额外有 25% 的抽样机会取带动作配对的原题。未配对的原题继续提供触球和落台奖励。配对文件只保存动作参考与关节修正。
+训练默认 60% 按教授原题练习、40% 读取按来球初态模拟的轨迹和原生 Planner 指令序列。教授原文件记录击球目标、来球速度、旋转和预告时长。这部分直接使用源指令。连续题使用带旋转的 FT48 来球估计、反弹和回球拍速解算。逐帧 Planner 只读取截止当前的带噪相机位置。评分器单独读取干净轨迹的真实击球状态，并用相同的回球解算器生成速度参考。左侧 y 为 +0.50 至 +0.66 m 的区域补入了从对侧发出、过网并在本方反弹的模拟来球，训练 384 球，独立留出 128 球。两组在训练和评估中分别取训练集或留出集。教授题库的 271,976 条合格记录全部保留，其中 217,528 条训练、54,448 条留出。训练先按六类动作抽样，在各动作中按有球的横向和高度格抽样。教授训练题额外有 25% 的抽样机会取带动作配对的原题。未配对的原题继续提供触球和落台奖励。配对文件只保存动作参考与关节修正。
 
 教授主线当前发布的 FT48 题库在 0.58 m 平面（容差 0.1 mm）有 184,735 条合格记录，其中 172,057 条带有源合法回球标记。审计网格覆盖 y 从 −1.0 至 +0.7 m、高度从 0.8 至 1.6 m，格宽 10 cm、格高 16 cm。训练和留出分别占据 85/85 格。格外另有 42 条合格记录，高于 1.60 m 的仅 3 条。网格测量的是来球支持范围。六动作策略的回球成功率单独评估。
 
@@ -128,6 +128,6 @@ For the full recorded-clip and direct-bank evaluations, supply the data listed i
 
 六动作配方在 24 GB RTX 4090 上使用 eager 更新。6,144 个环境、640 步缓冲和原批量开启 CUDA Graph 时，第 4 次策略更新会在捕获时耗尽显存。
 
-`python tools/real/audit_six_stream.py` 统计到达策略的首包、修正和锁手结果。加上 `--spin-binary /path/to/commit_replay` 可在同一批训练轨迹上对照部署端的回球旋转修正。当前标定下，724 个留出球中 453 个收到首包，16 个首包判错手，其中 1 个最终锁对。审计中的解锁回放只测后续预测是否转到正确侧；接球与落台仍需在配对仿真中评分。[六动作连续回放审计](../../research/return_planner/dual_causal/six_stream_audit.json)
+`python tools/real/audit_six_stream.py` 统计到达策略的首包、修正和锁手结果。加上 `--spin-binary /path/to/commit_replay` 可在同一批训练轨迹上对照部署端的回球旋转修正。从中立准备姿态审计，852 个留出球中 581 个收到首包，首包提前量中位数为 0.642 秒，580 个随后得到修正。16 个首包判错手的球中，9 个最终锁对。271 个未出包的来球计入分母。审计中的解锁回放只测后续预测是否转到正确侧；接球与落台仍需在配对仿真中评分。[六动作连续回放审计](../../research/return_planner/dual_causal/six_stream_audit.json)
 
-[教授 FT48 训练配置](https://github.com/hitchopen/HOPE/blob/d24baa0fb939e1b5c3f4669544dbb208135482c2/hope_training/supermimic_hope/configs/ft48_137000.json) · [nohope 动作改动](https://github.com/1786089174zth-cell/nohope/commit/e5e55fae35caa6072d4d4b7a1842583bf8c08926) · [原题库审计](../whole_body_tracking/assets/mixed_six_ft48/ft48_audit.json) · [逐格样本数](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.csv) · [平面覆盖图](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.png)
+[教授 FT48 训练配置](https://github.com/hitchopen/HOPE/blob/3f1163f7b5db27be8afbfe0a97a685d8c61d5a9d/hope_training/supermimic_hope/configs/ft48_137000.json) · [nohope 动作改动](https://github.com/1786089174zth-cell/nohope/commit/e5e55fae35caa6072d4d4b7a1842583bf8c08926) · [原题库审计](../whole_body_tracking/assets/mixed_six_ft48/ft48_audit.json) · [逐格样本数](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.csv) · [平面覆盖图](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.png)

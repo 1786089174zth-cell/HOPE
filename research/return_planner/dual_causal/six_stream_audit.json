@@ -1,47 +1,47 @@
 {
-  "contract_sha256": "eb046e485f1365cfd8b6e906935c9a5938067512a3ff15c26f47a6b9748ff4a1",
+  "contract_sha256": "2f5fcbfd752ba85b222ab20cfa0b30602c8d52a1dd4ffc981106dca1f39bc675",
   "regular_training": {
-    "matched": 1909,
+    "matched": 2293,
     "no_snapshot": 726,
-    "seen": 1183,
-    "revised": 1183,
-    "locked_on_first_tick": 689,
+    "seen": 1567,
+    "revised": 1565,
+    "locked_on_first_tick": 145,
     "wrong_first": 35,
-    "wrong_first_locked_correct": 6,
-    "locked_wrong": 30,
+    "wrong_first_locked_correct": 15,
+    "locked_wrong": 27,
     "wrong_first_later_correct_if_unlocked": 34,
     "wrong_first_final_correct_if_unlocked": 34,
-    "far_left_matched": 0,
-    "far_left_seen": 0,
+    "far_left_matched": 384,
+    "far_left_seen": 384,
     "far_right_matched": 83,
     "far_right_seen": 55,
-    "first_lead_median_s": 0.6512866167716416,
+    "first_lead_median_s": 0.6554459401704673,
     "first_correct_lead_if_unlocked_median_s": 0.29369449877893433,
     "true_y_range_m": [
       -0.9004145444356865,
-      0.4592601857721006
+      0.6599036623965644
     ]
   },
   "heldout": {
-    "matched": 724,
+    "matched": 852,
     "no_snapshot": 271,
-    "seen": 453,
-    "revised": 452,
-    "locked_on_first_tick": 274,
+    "seen": 581,
+    "revised": 580,
+    "locked_on_first_tick": 68,
     "wrong_first": 16,
-    "wrong_first_locked_correct": 1,
-    "locked_wrong": 17,
+    "wrong_first_locked_correct": 9,
+    "locked_wrong": 9,
     "wrong_first_later_correct_if_unlocked": 16,
     "wrong_first_final_correct_if_unlocked": 16,
-    "far_left_matched": 0,
-    "far_left_seen": 0,
+    "far_left_matched": 128,
+    "far_left_seen": 128,
     "far_right_matched": 34,
     "far_right_seen": 23,
-    "first_lead_median_s": 0.6369738664224881,
+    "first_lead_median_s": 0.6423450055518193,
     "first_correct_lead_if_unlocked_median_s": 0.389033269844126,
     "true_y_range_m": [
       -0.8971943637048819,
-      0.45455321692919043
+      0.6599010636332305
     ]
   },
   "return_spin_ablation": {

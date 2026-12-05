@@ -184,6 +184,9 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                 updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA
                 for k in ("style_cuts", "style_lanes", "style_lock_lead_s", "style_names"):
                     updated["causal_" + k] = ",".join(map(str, contract[k]))
+                if "pose_lock_lead_s" in contract:
+                    for k in ("pose_joints", "pose_anchors", "pose_lock_lead_s"):
+                        updated["causal_"+k] = ",".join(map(str, np.asarray(contract[k]).ravel()))
                 def boxes(key):
                     return ";".join(",".join(map(str, box)) for box in contract[key])
                 updated["hitter_pure_position_support_contract"] = "qualified_stroke_pool_envelope_v1"
@@ -217,7 +220,8 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         official = json.loads(official_path.read_text())
         params = official["hope_planner"]["ros__parameters"]
         params.update(profile["hope_planner"]["ros__parameters"])
-        params.update(ball_y_filter_enabled=False, ball_y_filter_state_file="")
+        params.update(ball_y_filter_enabled=False, ball_y_filter_state_file="",
+                      hit_speed_scale_state_file="", flight_time_state_file="")
         (output / "planner").mkdir()
         (output / "planner/mixed_six.json").write_text(json.dumps(official, indent=2) + "\n")
     (output / "params/deploy.yaml").write_text(yaml.safe_dump(deploy, sort_keys=False))

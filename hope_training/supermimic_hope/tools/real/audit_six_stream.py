@@ -15,6 +15,7 @@ from supermimic_hope.core.causal_stream import timeline
 def audit(split, contract):
     # Diagnostic only. Let every supported side through until the existing 40 ms freeze.
     observe_both = {**contract, "clear_packets": 1000, "style_lock_lead_s": [0.0] * 6}
+    observe_both.pop("pose_lock_lead_s", None)
     lead, correction_lead = [], []
     counts = dict.fromkeys((
         "matched", "no_snapshot", "seen", "revised", "locked_on_first_tick",
@@ -22,7 +23,7 @@ def audit(split, contract):
         "wrong_first_later_correct_if_unlocked", "wrong_first_final_correct_if_unlocked",
         "far_left_matched", "far_left_seen", "far_right_matched", "far_right_seen",
     ), 0)
-    with np.load(mixed_six.ARCHIVES / split / "packets.npz") as archive:
+    with mixed_six.flight_archive(split) as archive:
         packets, offsets = archive["packets"], archive["offsets"]
         truth, match = archive["truth"], archive["match"]
         ys = truth[match, 2] - contract["home_y"]
@@ -77,7 +78,7 @@ def compare_spin(binary):
     tracks, _, _ = camera_tracks(position, velocity, spin, 1., 18)
     differences = []
     for track in tracks:
-        baseline = native(binary, track, "first-valid")
+        baseline = native(binary, track, "first-valid-ft48-estimator")
         field = native(binary, track, "first-valid-ft48-spin")
         np.testing.assert_array_equal(baseline[:, :13], field[:, :13])
         valid = (baseline[:, 13] == 1) & (field[:, 13] == 1)

@@ -31,7 +31,7 @@
   "upstream": {
     "repository": "hitchopen/HOPE",
     "branch": "main",
-    "commit": "d24baa0fb939e1b5c3f4669544dbb208135482c2",
+    "commit": "3f1163f7b5db27be8afbfe0a97a685d8c61d5a9d",
     "path": "hope_training/supermimic_hope/assets/general_questions_v1_g1234_urdf2_home058_split034.npz",
     "git_blob": "daf1762867e7098d453e6ce9868ff8363ddbd7fc"
   }

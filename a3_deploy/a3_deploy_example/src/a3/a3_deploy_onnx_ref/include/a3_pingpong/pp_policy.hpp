@@ -2565,8 +2565,9 @@ class PpPolicy {
       const bool active = planner_engaged_ && level_.load() == 1;
       if (active && !causal_locked_) {
         const double y = planner_frozen_pos_w_.y()-station_session_origin_w_.y();
+        if (causal_pose_ < 0) causal_pose_ = onnx_.causal_pose(st.q);
         causal_locked_ = causal_immediate_ || causal_clear_count_ >= onnx_.causal_clear_packets() ||
-            tg.time_to_strike <= onnx_.causal_lock_lead(y) + 1e-8;
+            tg.time_to_strike <= onnx_.causal_lock_lead(y, causal_pose_) + 1e-8;
         if (causal_locked_) causal_style_code_ = onnx_.stroke_code(y);
         if (causal_locked_)
           std::fprintf(stderr,"[pp hand lock] tick=%llu flight=%llu side=%d tts=%.3f y=%.3f radius=%.3f\n",
@@ -4355,6 +4356,7 @@ class PpPolicy {
     planner_frozen_sign_ = sign;
     if (onnx_.causal_stream()) {
       causal_locked_ = false;
+      causal_pose_ = -1;
       causal_clear_count_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
@@ -5678,6 +5680,7 @@ class PpPolicy {
     planner_frozen_sign_ = sign;
     if (onnx_.causal_stream()) {
       causal_locked_ = false;
+      causal_pose_ = -1;
       causal_clear_count_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
@@ -5874,6 +5877,7 @@ class PpPolicy {
   double causal_radius_ = 0.;
   int causal_clear_count_ = 0, causal_last_sign_ = 0;
   int causal_style_code_ = 0;
+  int causal_pose_ = -1;
   bool causal_locked_ = false;
   bool causal_first_only_ = std::getenv("HOPE_CAUSAL_FIRST_ONLY") &&
                             std::string(std::getenv("HOPE_CAUSAL_FIRST_ONLY")) == "1";

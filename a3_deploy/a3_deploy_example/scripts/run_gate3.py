@@ -317,6 +317,11 @@ def execute(args):
             params.update(ft48["hope_ball_flight_packetizer"]["ros__parameters"])
             params["adaptive_stream_period_s"] = 0.0 if args.first_packet_only else 0.02
             if inspection.get("causal_planner_stream"):
+                if inspection.get("mixed_six_strokes"):
+                    physics["hope_planner"]["ros__parameters"].update(
+                        return_spin_v1_enabled=True, hit_speed_scale=1., delta_t_flight=.50,
+                        target_land_x=2.055, target_land_y=-.7625,
+                        flight_time_state_file="", hit_speed_scale_state_file="")
                 # Withhold revisions only after the Runner has admitted the first command.
                 params["adaptive_stream_period_s"] = .02
                 scene_env["HOPE_CAUSAL_FIRST_ONLY"] = "1" if args.first_packet_only else "0"

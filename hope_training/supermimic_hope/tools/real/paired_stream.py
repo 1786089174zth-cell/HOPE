@@ -65,6 +65,7 @@ def run(args):
         task.jit_vel.zero_()
         for mode, bank in modes.items():
             task.causal = bank
+            task.causal_pose.fill_(-1)
             sim.set_state(ids, initial)
             history = None
             prev = torch.zeros_like(task.q0)
@@ -115,7 +116,8 @@ def run(args):
             closest_tick = np.argmin(dist, axis=1)
             physical_time = bank.contact_offset[idx][:n].cpu().numpy()
             closest_delay = (closest_tick - 5) * task.dt - physical_time
-            packets = bank.tables[idx][:n].cpu().numpy()
+            tables = (bank.pose_tables[task.causal_pose.clamp_min(0), idx] if bank.pose_tables is not None else bank.tables[idx])
+            packets = tables[:n].cpu().numpy()
             first_sides = bank.first_side[idx][:n].cpu().numpy()
             for j, row in enumerate(group):
                 locks = np.flatnonzero(packets[j, :, 8])

@@ -17,7 +17,7 @@ def contract_sha256(data=DATA):
     return hashlib.sha256((data / "contract.json").read_bytes()).hexdigest()
 
 
-def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02):
+def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0):
     """Evaluate only the latest arrived packet, on consecutive robot ticks since launch.
     No terminal ball state, correct side, true clock or final packet is an input.
     Columns: xyz, requested velocity, estimated strike timestamp, radius, lock sign, visible.
@@ -64,7 +64,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02)
             deadline = cfg["boundary_lock_lead_s"][family] if near else cfg["lock_lead_s"][family]
             if six:
                 style = cfg["style_lanes"][np.searchsorted(cfg["style_cuts"], y)]
-                deadline = cfg["style_lock_lead_s"][style]
+                deadlines = cfg.get("pose_lock_lead_s")
+                deadline = deadlines[pose][style] if deadlines else cfg["style_lock_lead_s"][style]
             if immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8:
                 packet[8] = last_side
                 if six:
@@ -83,6 +84,9 @@ class CausalBank:
         from . import mixed_six
         mixed = mixed_offset is not None
         cfg = json.loads(((mixed_six.ASSETS if mixed else DATA) / "contract.json").read_text())
+        pose_count = len(cfg.get("pose_lock_lead_s", [None]))
+        pose_tables = [[] for _ in range(pose_count)]
+        pose_locks = [[] for _ in range(pose_count)]
         tables, starts, bank_ids, intercepts, first_sides = [], [], [], [], []
         raw_rows, contact_offsets, incoming = [], [], []
         notice_leads, lock_leads = [], []
@@ -90,9 +94,9 @@ class CausalBank:
         regular, revisions = [[] for _ in range(count)], [[] for _ in range(count)]
         archives = [name, "train_boundary"] if enrich and split == "train" else [name]
         for archive in archives:
-            with np.load(DATA / archive / "packets.npz") as z:
+            with (mixed_six.flight_archive(archive) if mixed else np.load(DATA / archive / "packets.npz")) as z:
                 rows, truth, family = z["rows"], z["truth"], z["family"]
-                offsets, events, incoming_states = z["offsets"], z["packets"], z["incoming"]
+                offsets, archive_packets, incoming_states = z["offsets"], z["packets"], z["incoming"]
                 matched = np.flatnonzero(z["match"])
                 if mixed:
                     rows = rows.astype(np.int64) + mixed_offset
@@ -101,8 +105,9 @@ class CausalBank:
                 bank_id = int(np.searchsorted(keep, rows[i]))
                 if bank_id == len(keep) or keep[bank_id] != rows[i]:
                     raise ValueError(f"Causal archive row {rows[i]} outside configured four-stroke bank")
-                flight = events[offsets[i] : offsets[i + 1]]
-                seq = timeline(flight[flight[:, 13] == 1], cfg, first_only, mode != "delayed")
+                flight = archive_packets[offsets[i] : offsets[i + 1]]
+                events = flight[flight[:, 13] == 1]
+                seq = timeline(events, cfg, first_only, mode != "delayed")
                 strike = int(np.rint(truth[i, 0] / dt))
                 public = np.flatnonzero(seq[: strike + 1, 9])
                 sides = np.where(seq[public, 1] <= cfg["split_y"], 1, -1)
@@ -121,6 +126,14 @@ class CausalBank:
                 locked = np.flatnonzero(seq[: strike + 1, 8])
                 notice_leads.append(truth[i, 0] - public[0] * dt if len(public) else 0.0)
                 lock_leads.append(truth[i, 0] - locked[0] * dt if len(locked) else 0.0)
+                for pose in range(1, pose_count):
+                    other = timeline(events, cfg, first_only, mode != "delayed", pose=pose)
+                    timed = other[np.clip(index, 0, len(other)-1)].copy()
+                    timed[index < 0] = 0
+                    timed[:, 6] -= strike * dt
+                    pose_tables[pose].append(timed)
+                    locked_pose = np.flatnonzero(other[:strike+1,8])
+                    pose_locks[pose].append(truth[i,0] - locked_pose[0]*dt if len(locked_pose) else 0.)
                 first_sides.append(int(sides[0]) if len(sides) else 0)
                 starts.append(min(strike_frame, strike))
                 tables.append(table)
@@ -134,7 +147,16 @@ class CausalBank:
         self.raw_rows = np.asarray(raw_rows)
         self.contact_offset = torch.tensor(contact_offsets, device=device, dtype=torch.float32)
         self.incoming = torch.tensor(np.stack(incoming), device=device, dtype=torch.float32)
-        self.tables = torch.tensor(np.stack(tables), device=device)
+        self.pose_tables = self.pose_lock_leads = None
+        if pose_count > 1:
+            pose_tables[0], pose_locks[0] = tables, lock_leads
+            self.pose_tables = torch.tensor(np.asarray(pose_tables), device=device)
+            self.pose_lock_leads = torch.tensor(pose_locks, dtype=torch.float32, device=device)
+            self.tables = self.pose_tables[0]
+            self.pose_joints = torch.tensor(cfg["pose_joints"], device=device)
+            self.pose_anchors = torch.tensor(cfg["pose_anchors"], dtype=torch.float32, device=device)
+        else:
+            self.tables = torch.tensor(np.stack(tables), device=device)
         self.first_side = torch.tensor(first_sides, device=device)
         self.start = torch.tensor(starts, device=device) * dt
         self.rows = torch.tensor(bank_ids, device=device)

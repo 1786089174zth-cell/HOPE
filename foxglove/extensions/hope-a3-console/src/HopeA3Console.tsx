@@ -162,7 +162,7 @@ const SERVICES = {
 type ServiceKey = keyof typeof SERVICES;
 type TopicName = (typeof TOPICS)[keyof typeof TOPICS];
 
-type PolicyModel = "model159000" | "model137000" | "model54000" | "model400center3" | "model400" | "model14600" | "model11999" | "model12600" | "model17400" | "model12000" | "model13800" | "modelfusion" | "model13800astra" | "model14200" | "model14200fusion" | "model14200best" | "model15200body" | "model19000" | "model26500" | "model23700";
+type PolicyModel = "modelmixedsix" | "model159000" | "model137000" | "model54000" | "model400center3" | "model400" | "model14600" | "model11999" | "model12600" | "model17400" | "model12000" | "model13800" | "modelfusion" | "model13800astra" | "model14200" | "model14200fusion" | "model14200best" | "model15200body" | "model19000" | "model26500" | "model23700";
 type FieldStatus = {
   mocap_recovery?: MocapRecovery;
   player_positions?: { P1: boolean; P2: boolean; players_x_m?: Record<string, number> };
@@ -942,6 +942,7 @@ type PolicyRow = { model: PolicyModel; name: string; label?: LocalText; note?: L
   /** Kept in the catalog but not shown in the dropdown. */
   hidden?: boolean };
 const POLICY_ROWS: PolicyRow[] = [
+  { model: "modelmixedsix", name: "Mixed6", label: msg("hopeA3Console.modelmixedsix"), serve: false },
   { model: "model159000", name: "FT89 159000", label: msg("hopeA3Console.model159000"), serve: false },
   { model: "model137000", name: "FT48 137000", label: msg("hopeA3Console.model137000"), serve: false },
   { model: "model54000", name: "54000", label: msg("hopeA3Console.model54000"), serve: false },
@@ -965,7 +966,7 @@ const POLICY_NAMES: Partial<Record<PolicyModel, string>> = {
   model14600: "14600", model11999: "11999", model12600: "12600", model17400: "17400", model12000: "12000",
   model13800: "13800", modelfusion: "Fusion", model13800astra: "13800 Astra", model14200: "14200",
   model14200fusion: "14200 Fusion", model15200body: "15200 BODY", model14200best: "14200 Best", model19000: "19000 GRU", model26500: "26500",
-  model159000: "FT89 159000", model137000: "FT48 137000", model54000: "54000", model23700: "23700 Mobile", model400center3: "400 Center3", model400: "400",
+  modelmixedsix: "Mixed6", model159000: "FT89 159000", model137000: "FT48 137000", model54000: "54000", model23700: "23700 Mobile", model400center3: "400 Center3", model400: "400",
 };
 // Hashes from model14200best/manifest.json; the matched serve CSV identifies which bundle is installed.
 const BEST_14200_VARIANTS = [
@@ -2045,7 +2046,7 @@ function HopeA3Console({ context }: { context: PanelExtensionContext }): ReactEl
     field.policy_models_config_revision === snapshot.configRuntime?.revision &&
     snapshot.configRuntime?.policyDigests?.model23700 === "1b4adc3494d67d48cb548d0b5fc3b118df9079082f2135d49e5bc815480b821c";
   const speed104Name = "23700 Best · speed104";
-  const catalogRows = field?.policy_catalog == undefined ? VISIBLE_POLICY_ROWS :
+  const catalogRows = field?.policy_catalog == undefined ? VISIBLE_POLICY_ROWS.filter(row => row.model !== "modelmixedsix") :
     VISIBLE_POLICY_ROWS.filter(row => field.policy_catalog!.includes(row.model));
   const displayPolicyRows = speed104 ? catalogRows.map(row => row.model === "model23700"
     ? { ...row, name: speed104Name, label: msg("hopeA3Console.model23700Best") } : row) : catalogRows;

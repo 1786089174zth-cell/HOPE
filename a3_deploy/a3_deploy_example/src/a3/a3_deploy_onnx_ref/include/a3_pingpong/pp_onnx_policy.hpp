@@ -103,6 +103,19 @@ class PpOnnxPolicy {
         style_cuts_ = ToVec(LookupMeta(md, alloc, "causal_style_cuts"));
         style_lanes_ = ToVec(LookupMeta(md, alloc, "causal_style_lanes"));
         style_leads_ = ToVec(LookupMeta(md, alloc, "causal_style_lock_lead_s"));
+        const auto pose_joints = LookupMetaOptional(md, alloc, "causal_pose_joints");
+        if (!pose_joints.empty()) {
+          pose_joints_ = ToVec(pose_joints);
+          pose_anchors_ = ToVec(LookupMeta(md, alloc, "causal_pose_anchors"));
+          pose_leads_ = ToVec(LookupMeta(md, alloc, "causal_pose_lock_lead_s"));
+          if (pose_joints_.size() == 0 || pose_anchors_.size() != 3*pose_joints_.size() ||
+              pose_leads_.size() != 18 || !pose_anchors_.allFinite() || !pose_leads_.allFinite() ||
+              pose_leads_.minCoeff() <= 0)
+            throw std::runtime_error("Invalid posture-dependent preparation calibration");
+          for (const double j : pose_joints_)
+            if (!std::isfinite(j) || j < 0 || j >= 31 || std::floor(j) != j)
+              throw std::runtime_error("Invalid preparation posture joint");
+        }
         if (style_cuts_.size()!=5 || style_lanes_.size()!=6 || style_leads_.size()!=6 ||
             !style_cuts_.allFinite() || !style_leads_.allFinite() || style_leads_.minCoeff()<=0 ||
             !style_lanes_.allFinite() || causal_bounds_.size()!=3 || style_cuts_[2]!=causal_bounds_[1] ||
@@ -3476,7 +3489,21 @@ class PpOnnxPolicy {
     const auto lane = std::lower_bound(style_cuts_.data(), style_cuts_.data()+5, y) - style_cuts_.data();
     return 1 + static_cast<int>(style_lanes_[lane]);
   }
-  double causal_lock_lead(double y) const {
+  int causal_pose(const Eigen::VectorXd& q) const {
+    int best = 0;
+    double minimum = std::numeric_limits<double>::infinity();
+    for (int p = 0; p < 3 && pose_joints_.size(); ++p) {
+      double squared = 0.;
+      for (int j = 0; j < pose_joints_.size(); ++j) {
+        const double error = q[static_cast<int>(pose_joints_[j])] - pose_anchors_[p*pose_joints_.size()+j];
+        squared += error * error;
+      }
+      if (squared < minimum) { minimum = squared; best = p; }
+    }
+    return best;
+  }
+  double causal_lock_lead(double y, int pose = 0) const {
+    if (pose_leads_.size()) return pose_leads_[pose*6 + stroke_code(y)-1];
     if (mixed_six_) return style_leads_[stroke_code(y)-1];
     const int family = y <= causal_split() ? (y < causal_bounds_[0] ? 2 : 0) : (y > causal_bounds_[2] ? 3 : 1);
     if (family < 2 && std::abs(y-causal_split()) <= causal_near_width_) return causal_near_lead_[family];
@@ -3867,6 +3894,7 @@ class PpOnnxPolicy {
   std::vector<float> obs_f_;
   bool dual_planner_stream_ = false, causal_stream_ = false;
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
+  Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
   bool mixed_six_ = false;
   Eigen::VectorXd style_cuts_, style_lanes_, style_leads_;
   Eigen::VectorXd causal_near_lead_;

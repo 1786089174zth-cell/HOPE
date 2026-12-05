@@ -61,9 +61,11 @@ static hp::FutureContactConfig future_config(YAML::Node n) {
 
 int main(int argc, char** argv) {
   const std::string mode = argc == 9 ? argv[8] : "";
-  const bool field_spin = mode == "first-valid-ft48-spin";
-  const bool stream = mode == "first-valid" || mode == "late-stream" || field_spin;
-  if (argc != 8 && !(argc == 9 && stream)) {
+  const bool field_spin = mode == "first-valid-ft48-spin" || mode == "late-stream-ft48-spin";
+  const bool field_estimator = field_spin || mode == "first-valid-ft48-estimator";
+  const bool score_truth = mode == "score-truth";
+  const bool stream = mode == "first-valid" || mode == "late-stream" || field_estimator;
+  if (argc != 8 && !(argc == 9 && (stream || score_truth))) {
     std::fprintf(stderr, "usage: commit_replay <return.yaml> <ball.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s>\n");
     return 2;
   }
@@ -108,10 +110,25 @@ int main(int argc, char** argv) {
   cp.future_contact = future_config(pk);
   cp.planner = pc;
   cp.planner.x_hit = plane;
-  ic.adaptive.first_valid = mode == "first-valid" || field_spin;
+  ic.adaptive.first_valid = stream && mode.rfind("first-valid", 0) == 0;
   ic.adaptive.stream_period_s = stream ? 0.02 : 0.0;
-  if (stream) hp::load_return_timing_yaml(argv[4], pc);
+  if (stream || score_truth) hp::load_return_timing_yaml(argv[4], pc);
   const hp::RacketTargetPlanner racket(ball, pc, hp::TableParams{});
+  if (score_truth) {
+    // Isolated offline scoring process. This input cannot enter the flight packetizer.
+    double state[9];
+    while (std::fread(state, sizeof(double), 9, stdin) == 9) {
+      hp::StrikeTarget truth;
+      truth.valid = true;
+      truth.ball_position = Eigen::Map<hp::Vec3>(state);
+      truth.ball_velocity = Eigen::Map<hp::Vec3>(state + 3);
+      truth.ball_spin_rad_s = Eigen::Map<hp::Vec3>(state + 6);
+      const auto command = racket.plan(truth, pc.target_land, pc.delta_t_flight);
+      const double output[] = {double(command.valid), command.velocity.x(), command.velocity.y(), command.velocity.z()};
+      std::fwrite(output, sizeof(double), 4, stdout);
+    }
+    return 0;
+  }
   hp::IncomingTrajectory incoming(ic, cp);
   incoming.set_prediction_x_hit(plane);
 
@@ -132,6 +149,8 @@ int main(int argc, char** argv) {
       est.push(update.snapshot.samples[i]);
       spin.push(update.snapshot.samples[i]);
     }
+    if (field_estimator && update.snapshot.carried_spin.valid && update.snapshot.carried_spin.own_bounce)
+      est.set_free_flight_spin(update.snapshot.carried_spin.omega_rad_s);
     const auto state = est.estimate();
     hp::StrikeTarget strike;
     if (state.valid) {

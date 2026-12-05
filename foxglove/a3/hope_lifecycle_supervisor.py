@@ -188,6 +188,8 @@ class LifecycleBackend:
             model = json.loads(path.read_text())["model"]
         except FileNotFoundError:
             model = None
+        if model == "modelmixedsix":
+            return "HOPE_PACKETIZER_PROFILE=dual_causal_stream"
         return "HOPE_PACKETIZER_PROFILE=" + (model if model in {"model23700", "model54000", "model137000", "model159000"} else "default")
 
     def start(self, config: LifecycleConfig, session_id: str, event_callback,

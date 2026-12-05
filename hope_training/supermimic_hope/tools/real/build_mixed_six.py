@@ -112,19 +112,18 @@ def main():
                 for i in rng.choice(pool, min(len(pool), 10), replace=False):
                     if i not in pairs:
                         jobs[i] = (i, f, points[i], cmd[i], inc[i], spin[i])
-    with np.load(six.BASE / "physical_tuple_bank.npz") as z:
-        vel = z["target_velocity"]
     for archive in ("train", "heldout", "train_boundary"):
         with np.load(six.ARCHIVES / archive / "packets.npz") as z:
             use = z["match"]
             rows, t, ball = z["rows"][use], z["truth"][use], z["incoming"][use]
+            vel = z["target_velocity"][use]
             point = np.column_stack((np.full(len(t), 0.58), t[:, 2] + 0.4225, t[:, 3] + 0.76))
             fam = six.styles(point[:, 1])
             for f in range(6):
                 pool = np.flatnonzero(fam == f)
                 for k in rng.choice(pool, min(len(pool), 150 if archive == "train" else 45), replace=False):
                     key = size + int(rows[k])
-                    jobs[key] = (key, f, point[k], vel[rows[k]], ball[k, :3], ball[k, 3:])
+                    jobs[key] = (key, f, point[k], vel[k], ball[k, :3], ball[k, 3:])
     with multiprocessing.Pool(args.workers, initializer=setup_solver, initargs=(args.nohope,)) as pool:
         for j, (row, result) in enumerate(pool.imap_unordered(solve, jobs.values(), chunksize=4)):
             if result is not None:
@@ -149,10 +148,10 @@ def main():
     (six.ASSETS / "manifest.json").write_text(json.dumps(out, indent=2) + "\n")
     sel = allowed & (abs(points[:, 0] - 0.58) < 1e-4)
     count = np.histogram2d(points[sel, 1], points[sel, 2], bins=(YE, ZE))[0].astype(int)
-    cfg = json.loads((six.ARCHIVES / "contract.json").read_text())
+    cfg = json.loads((six.ASSETS / "contract.json").read_text())
     cfg.update(style_cuts=six.CUTS, style_lanes=six.LANES, style_names=six.NAMES)
-    # Six bounded public action codes; lock thresholds for new motions initially use their reference preparation.
-    cfg["style_lock_lead_s"] = [0.70, 0.55, 0.86, 0.62, 0.86, 0.74]
+    cfg["flight_sha256"] = {name: six.sha(six.ARCHIVES / name / "packets.npz")
+                            for name in ("train", "train_boundary", "heldout", "heldout_late")}
     for side in (0, 1):
         m = qualified & (families % 2 == side)
         for key, v in (("position_support", points), ("velocity_support", cmd)):

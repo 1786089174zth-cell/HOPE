@@ -279,6 +279,7 @@ export const en = {
   "hopeA3Console.model19000Note": "Explicit-GRU receiver; OptiTrack only, no serve",
   "hopeA3Console.model26500ReceiveOnly": "26500 · Receive only",
   "hopeA3Console.model23700Best": "23700 Best · speed104 · Mobile · Receive only",
+  "hopeA3Console.modelmixedsix": "Six-stroke dual MLP · Receive only",
   "hopeA3Console.model159000": "FT89 159000 · Receive only",
   "incoming.title": "Incoming ball prediction",
   "incoming.pre_net": "Pre-net command · 2.2 m",

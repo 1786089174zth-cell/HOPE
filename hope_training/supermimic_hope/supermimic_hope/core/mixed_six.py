@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[4]
 ASSETS = ROOT / "hope_training/whole_body_tracking/assets/mixed_six_ft48"
 BASE = ASSETS.parent / "wide_stroke_v26_urdf2_plane058_20261110"
 FT48 = ROOT / "hope_training/supermimic_hope/assets/general_questions_v1_g1234_urdf2_home058_split034.npz"
-ARCHIVES = ROOT / "research/return_planner/dual_causal"
+ARCHIVES = ASSETS / "flights"
 FT48_SHA = "1f634507c420042aa447d674c8866d097b872462b0cde4ebdab344a7c0c3dc11"
 NAMES = (
     "stand_forehand",
@@ -31,6 +31,14 @@ def styles(y):
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def flight_archive(name):
+    contract = json.loads((ASSETS / "contract.json").read_text())
+    path = ARCHIVES / name / "packets.npz"
+    if sha(path) != contract["flight_sha256"][name]:
+        raise ValueError(f"Six-stroke flight archive differs from training contract: {name}")
+    return np.load(path)
 
 
 def load_bank(split):
@@ -57,21 +65,20 @@ def load_bank(split):
     groups = ["heldout"] if split == "heldout" else ["train", "train_boundary"]
     origin = {}
     for name in groups:
-        with np.load(ARCHIVES / name / "packets.npz") as bank:
+        with flight_archive(name) as bank:
             mask = bank["match"]
-            for row, truth, incoming in zip(bank["rows"][mask], bank["truth"][mask], bank["incoming"][mask]):
-                origin[int(row)] = ([0.58, truth[2] + 0.4225, truth[3] + 0.76], incoming, truth[0])
+            for row, truth, incoming, target in zip(*(bank[k][mask] for k in ("rows","truth","incoming","target_velocity"))):
+                origin[int(row)] = ([0.58, truth[2] + 0.4225, truth[3] + 0.76], incoming, truth[0], target)
     orig = np.array(sorted(origin))
     points = np.array([origin[i][0] for i in orig], np.float32)
     states = np.array([origin[i][1] for i in orig])
-    with np.load(BASE / "physical_tuple_bank.npz") as bank:
-        old_vel = bank["target_velocity"][orig]
+    replay_vel = np.asarray([origin[i][3] for i in orig], dtype=np.float32)
     raw = np.r_[prof, offset + orig]
     public = np.concatenate((pos, points))
     family = styles(public[:, 1])
     bank = dict(
         target_position_offset=public,
-        target_velocity=np.concatenate((vel, old_vel)),
+        target_velocity=np.concatenate((vel, replay_vel)),
         incoming_velocity=np.concatenate((vin, states[:, :3])),
         incoming_spin=np.concatenate((spin, states[:, 3:])),
         time_to_strike=np.r_[lead, [origin[i][2] for i in orig]].astype("f4"),

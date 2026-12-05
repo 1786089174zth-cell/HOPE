@@ -887,6 +887,7 @@ class FourStrokeTask:
                                      mixed_offset=self.mixed_offset,
                                      enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0)
             self.causal_id = torch.zeros(N, dtype=torch.long, device=dev)
+            self.causal_pose = torch.full_like(self.causal_id, -1)
             self.causal_active = torch.zeros(N, dtype=torch.bool, device=dev)
         self.q_pos = torch.tensor(pos, **f32)
         self.q_vel = torch.tensor(bank["target_velocity"][keep], **f32)
@@ -1164,6 +1165,7 @@ class FourStrokeTask:
         lead = torch.where(stream, self.causal.start[trace], self.q_lead[row])
         notice = torch.where(stream, self.causal.notice_lead[trace], self.q_lead[row])
         self.causal_id[ids], self.causal_active[ids] = trace, stream
+        self.causal_pose[ids] = -1
         self.family[ids], self.row[ids], self.notice[ids] = family, row, lead
         self.short[ids] = (notice >= self.cfg.short_notice_min_s) & (notice < self.T[family])
         self.rush[ids] = (notice > 0) & (notice < self.cfg.short_notice_min_s)
@@ -1642,11 +1644,20 @@ class FourStrokeTask:
         return out
 
     def _causal_tick(self):
-        return self.causal.tables[self.causal_id, (STRIKE_FRAME-self.k).clamp(0,STRIKE_FRAME)]
+        tick = (STRIKE_FRAME-self.k).clamp(0,STRIKE_FRAME)
+        if self.causal.pose_tables is not None:
+            return self.causal.pose_tables[self.causal_pose.clamp_min(0), self.causal_id, tick]
+        return self.causal.tables[self.causal_id, tick]
 
     def tape(self):
         """Exogenous record of the current tick (cached until the clock advances)."""
         if self._tape is None:
+            if self.mixed_six and self.causal.pose_tables is not None:
+                # Capture measured posture once on the first visible command, just like the native Runner.
+                latch = self.causal_active & (self.causal_pose < 0) & (self.hold == 0) & (self._causal_tick()[:,9] > 0)
+                q = self.sim.qpos[:, self.sim.qids[self.causal.pose_joints]]
+                nearest = (q[:,None] - self.causal.pose_anchors).square().sum(-1).argmin(-1)
+                self.causal_pose = torch.where(latch, nearest, self.causal_pose)
             ref, tts, in_hold, startup = self._reference()
             row = self.row
             tpos, tvel = self.q_pos[row] + self.jit_pos, self.q_vel[row] + self.jit_vel
@@ -1736,6 +1747,8 @@ class FourStrokeTask:
         # Reference-state starts: half begin at the announcement, half inside the stroke.
         k0 = self.k[ids]
         mid = (~stand) & (hold == 0) & (self._rand(n) < cfg.midstroke_probability)
+        if self.mixed_six:
+            mid &= ~self.causal_active[ids]
         span = (120 - k0).clamp(min=1)
         self.k[ids] = torch.where(mid, k0 + (self._rand(n) * span).long(), k0)
         self.hold[ids] = hold
@@ -2100,9 +2113,11 @@ class FourStrokeTask:
             wrong_first = received & (first_side != correct_side)
             last_side = self._causal_tick()[:,8]
             locked = active & (last_side != 0)
+            lock_lead = (self.causal.pose_lock_leads[self.causal_pose.clamp_min(0), self.causal_id]
+                         if self.causal.pose_lock_leads is not None else self.causal.lock_lead[self.causal_id])
             values = (active, received, wrong_first, wrong_first & (last_side == correct_side),
                       locked, locked & (last_side != correct_side),
-                      received*self.causal.notice_lead[self.causal_id], locked*self.causal.lock_lead[self.causal_id])
+                      received*self.causal.notice_lead[self.causal_id], locked*lock_lead)
             m["causal_counts"] += torch.stack([x.sum() for x in values])
         m["pos"] += (fam * (pos < 0.075)[:, None]).sum(0)
         comp = (pos < 0.075) & (vel < 0.5) & (normal < 15.0)
