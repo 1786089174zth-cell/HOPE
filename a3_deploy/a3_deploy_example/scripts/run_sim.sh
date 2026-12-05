@@ -40,7 +40,8 @@ source_if_exists() {
 start_iox_roudi_if_needed() {
   local sim_bin=$1
   local roudi_log="${A3_IOX_ROUDI_LOG:-/tmp/a3_pingpong_iox_roudi.log}"
-  if pgrep -x iox-roudi >/dev/null 2>&1; then
+  # A container may retain a defunct RouDi after a previous headless run.
+  if pgrep -x -r R,S,D,T,t,I iox-roudi >/dev/null 2>&1; then
     echo "[run_sim] iox-roudi already running"
     return
   fi

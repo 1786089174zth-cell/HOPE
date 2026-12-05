@@ -28,7 +28,7 @@ def acceleration(v, spin):
     )
 
 
-def fly(points, velocities, spins, net_x):
+def fly(points, velocities, spins, net_x, table_y=0.):
     """First downward crossing of the table plane and clearance over the net."""
     p, v, w = points, velocities, spins
     xy = np.full((len(p), 2), np.nan)
@@ -48,11 +48,11 @@ def fly(points, velocities, spins, net_x):
         if not live.any():
             break
         p, v = p1, v1
-    legal = cleared & (xy[:, 0] > net_x) & (xy[:, 0] < net_x + 1.37) & (np.abs(xy[:, 1]) < 0.7625)
+    legal = cleared & (xy[:, 0] > net_x) & (xy[:, 0] < net_x + 1.37) & (np.abs(xy[:, 1]-table_y) < 0.7625)
     return xy, legal
 
 
-def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=None):
+def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=None, mesh_result=None, arrival_offset=None, table_y=0.):
     model = mujoco.MjModel.from_xml_path(str(a3.GATE3_XML))
     data = mujoco.MjData(model)
     site = model.site(a3.RACKET_SITE).id
@@ -72,8 +72,9 @@ def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=
         pose[:, 3:7] /= np.linalg.norm(pose[:, 3:7], axis=-1, keepdims=True)
         q = np.tile(model.qpos0, (len(grid), 1))
         q[:, :7], q[:, joint_q] = pose[:, :7], pose[:, 7:]
+        ball_ages = ages if arrival_offset is None else ages-arrival_offset[i]
         a = acceleration(incoming[i], spins[i])
-        pos = centers[i] + ages[..., None] * incoming[i] + 0.5 * ages[..., None] ** 2 * a
+        pos = centers[i] + ball_ages[..., None] * incoming[i] + 0.5 * ball_ages[..., None] ** 2 * a
         touched = np.zeros(len(shifts), bool)
         for k in range(1, len(grid) - 1):
             data.qpos[:] = q[k]
@@ -88,14 +89,17 @@ def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=
                 if mujoco.mj_geomDistance(model, data, ball, blade, 0.15, pair) > 0:
                     continue
                 touched[j] = True
-                if (point - middle) @ normal <= 0:
+                if mesh_result is not None:
+                    mesh_result["touch"][i,j] = True
+                    mesh_result["touch_time"][i,j] = grid[k]
+                if mesh_result is None and (point - middle) @ normal <= 0:
                     continue
                 jac = np.empty((3, model.nv))
                 mujoco.mj_comPos(model, data)
                 mujoco.mj_jac(model, data, jac, None, pair[3:], model.site_bodyid[site])
                 dq = np.empty(model.nv)
                 mujoco.mj_differentiatePos(model, dq, 0.002, q[k - 1], q[k + 1])
-                contacts.append((point, incoming[i] + ages[j, k] * a, spins[i], jac @ dq, normal))
+                contacts.append((point, incoming[i] + ball_ages[j, k] * a, spins[i], jac @ dq, normal))
                 indices.append((i, j))
             if touched.all():
                 break
@@ -107,8 +111,10 @@ def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=
         )
         vo, wo = paddle_contact(vin, vel, normal, spin, with_spin=True)
         xy[tuple(zip(*indices))], legal[tuple(zip(*indices))] = fly(
-            point.numpy(), vo.numpy(), wo.numpy(), net_x
+            point.numpy(), vo.numpy(), wo.numpy(), net_x, table_y
         )
+    if mesh_result is not None:
+        mesh_result["legal"] = legal
     if paired is not None:
         use = abs(t) <= 0.06001
         st = torch.as_tensor(states[:, use])

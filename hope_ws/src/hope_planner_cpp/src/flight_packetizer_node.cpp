@@ -54,6 +54,7 @@ IncomingTrajectoryConfig declare_trajectory_config(rclcpp::Node& node) {
   config.adaptive.policy_tick_s = node.declare_parameter<double>("adaptive_policy_tick_s", 0.02);
   config.adaptive.max_sample_age_s = node.declare_parameter<double>("adaptive_max_sample_age_s", 0.05);
   config.adaptive.evaluation_period_s = node.declare_parameter<double>("adaptive_evaluation_period_s", 0.01);
+  config.adaptive.first_valid = node.declare_parameter<bool>("adaptive_first_valid", false);
   config.adaptive.stream_period_s = node.declare_parameter<double>("adaptive_stream_period_s", 0.0);
   config.adaptive.stream_floor_s = node.declare_parameter<double>("adaptive_stream_floor_s", 0.04);
   config.carried_spin.enabled = node.declare_parameter<bool>("first_bounce_spin_enabled", false);
@@ -310,7 +311,8 @@ FlightPacketizerNode::FlightPacketizerNode(const rclcpp::NodeOptions& options)
       "producer=%s window=%.3fs scheduling=%s legacy_net_delay=%.3fs retries=%zu QoS=reliable/KeepLast(8)/lifespan100ms bounded_async",
       pose_topic.c_str(), packet_topic_.c_str(), session_id_.c_str(),
       producer_instance_id_.c_str(), trajectory_config_.estimator_window_s,
-      trajectory_config_.adaptive.enabled ? "hit_deadline" : "fixed_post_net",
+      trajectory_config_.adaptive.first_valid ? "first_valid" :
+          (trajectory_config_.adaptive.enabled ? "hit_deadline" : "fixed_post_net"),
       trajectory_config_.commit_delay_s, retransmit_delays_ms_.size());
 }
 

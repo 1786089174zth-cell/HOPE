@@ -5,6 +5,8 @@
 //
 //   commit_replay <return_physics.yaml> <ball_profile.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s> < in.bin > out.bin
 //
+// Optional first-valid or late-stream mode emits revisions and appends the racket
+// solve validity and requested vx,vy,vz (17 doubles per row).
 // in: rows of 4 float64 in time order: time (s), ball position in the table frame (x from the robot's edge towards
 // the net, z of the ball's centre above the table top). out: one row of 13 float64 per commit: time of the
 // commit (its latest sample), samples and span (s) of the fit, valid, predicted strike time, ball position (3) and
@@ -14,6 +16,7 @@
 #include "hope_planner_cpp/incoming_trajectory.hpp"
 #include "hope_planner_cpp/return_physics_yaml.hpp"
 #include "hope_planner_cpp/spin_estimator.hpp"
+#include "hope_planner_cpp/racket_target_planner.hpp"
 
 #include <yaml-cpp/yaml.h>
 
@@ -55,7 +58,9 @@ static hp::FutureContactConfig future_config(YAML::Node n) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 8) {
+  const std::string mode = argc == 9 ? argv[8] : "";
+  const bool stream = mode == "first-valid" || mode == "late-stream";
+  if (argc != 8 && !(argc == 9 && stream)) {
     std::fprintf(stderr, "usage: commit_replay <return.yaml> <ball.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s>\n");
     return 2;
   }
@@ -100,6 +105,10 @@ int main(int argc, char** argv) {
   cp.future_contact = future_config(pk);
   cp.planner = pc;
   cp.planner.x_hit = plane;
+  ic.adaptive.first_valid = mode == "first-valid";
+  ic.adaptive.stream_period_s = stream ? 0.02 : 0.0;
+  if (stream) hp::load_return_timing_yaml(argv[4], pc);
+  const hp::RacketTargetPlanner racket(ball, pc, hp::TableParams{});
   hp::IncomingTrajectory incoming(ic, cp);
   incoming.set_prediction_x_hit(plane);
 
@@ -122,7 +131,10 @@ int main(int argc, char** argv) {
     }
     const auto state = est.estimate();
     hp::StrikeTarget strike;
-    if (state.valid) strike = predictor.predict(state, plane, spin.estimate());
+    if (state.valid) {
+      strike = stream ? predictor.predict(state, plane, spin.estimate(), update.snapshot.carried_spin)
+                      : predictor.predict(state, plane, spin.estimate());
+    }
     const double nan = std::nan("");
     const bool ok = state.valid && strike.valid;
     out.insert(out.end(), {row[0], double(state.sample_count), state.sample_span_s, ok ? 1. : 0.,
@@ -130,6 +142,11 @@ int main(int argc, char** argv) {
                            ok ? strike.ball_position.x() : nan, ok ? strike.ball_position.y() : nan, ok ? strike.ball_position.z() : nan,
                            ok ? strike.ball_velocity.x() : nan, ok ? strike.ball_velocity.y() : nan, ok ? strike.ball_velocity.z() : nan,
                            ok ? double(strike.predicted_bounces) : nan, update.snapshot.one_shot.net_cross_source_time_s});
+    if (stream) {
+      const auto cmd = racket.plan(strike, pc.target_land, pc.delta_t_flight);
+      out.insert(out.end(), {cmd.valid ? 1. : 0., cmd.valid ? cmd.velocity.x() : nan,
+                             cmd.valid ? cmd.velocity.y() : nan, cmd.valid ? cmd.velocity.z() : nan});
+    }
   }
   std::fwrite(out.data(), sizeof(double), out.size(), stdout);
   return 0;

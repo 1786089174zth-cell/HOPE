@@ -62,6 +62,11 @@ class TrainCfg:
 class Trainer:
     def __init__(self, cfg: TrainCfg):
         self.cfg = cfg
+        from .nets import CAUSAL_ARCH
+        if (cfg.actor_architecture == CAUSAL_ARCH) != bool(cfg.task.causal_stream_probability):
+            raise ValueError("Causal actor and causal observations must be selected together")
+        if cfg.task.causal_stream_probability and cfg.frames != 10:
+            raise ValueError("Causal four-stroke Runner requires 10 observation frames")
         if cfg.task.planner_replay_probability and (cfg.frames != 10 or cfg.actor_architecture != "dual_body_mlp_v1"):
             raise ValueError("The dual planner stream requires dual_body_mlp_v1 with 10 history frames")
         torch.manual_seed(cfg.seed)

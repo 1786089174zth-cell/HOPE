@@ -10,7 +10,7 @@ static void require(bool ok, const char* reason) {
 }
 
 int main(int argc, char** argv) {
-  require(argc == 2, "expected a dual-stream policy directory");
+  require(argc == 2 || argc == 3, "expected a dual-stream policy directory");
   const std::string dir = argv[1];
   PpPolicyConfig cfg;
   cfg.planner_mode = cfg.policy_native = cfg.single_swing = true;
@@ -47,11 +47,28 @@ int main(int argc, char** argv) {
   int seq = 0;
   auto packet = [&](int revision, double y, double vx, double lead) {
     const double now = PpNowWallSec(), sec = std::floor(now);
-    racket->SetFromFlat({4, 1, -1, home.x + home.plane_x, home.y + y, 1.03, vx, 0, .7,
+    racket->SetFromFlat({4, 1, y <= -.275 ? 1. : -1., home.x + home.plane_x, home.y + y, 1.03, vx, 0, .7,
                          lead, now + lead, 0, sec, std::floor((now - sec) * 1e9),
                          double(++seq), 1, double(revision), 12, .06, double(home.epoch)});
   };
 
+  if (argc == 3) {
+    packet(1, -.29, 1.8, .98);
+    auto early = step();
+    require(early[6] > .89 && runner.last_obs_unsafe()[76] > .10 && runner.last_obs_unsafe()[81] == 0.,
+            "first packet did not reach a provisional actor");
+    packet(2, -.24, 1.8, .95);
+    require(step()[1]-early[1] > .04 && runner.last_obs_unsafe()[81] == 0., "provisional hand could not reverse");
+    packet(3, -.02, 1.8, .92);
+    step();
+    packet(4, -.01, 1.8, .89);
+    const auto locked = step();
+    require(runner.last_obs_unsafe()[81] == 1., "clear consecutive revisions did not lock hand");
+    packet(5, -.40, 2., .86);
+    require(std::abs(step()[1]-locked[1]) < 1e-5, "cross-side packet escaped lock");
+    std::cout << "CAUSAL_STREAM_PASS\n";
+    return 0;
+  }
   packet(1, .02, 1.8, .35);
   const auto first = step();
   packet(2, .05, 2., .31);

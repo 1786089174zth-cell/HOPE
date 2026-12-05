@@ -15,6 +15,8 @@ from .dynamics import RunningNorm, mlp
 
 OBS = 110
 ACT = 31
+CAUSAL_ARCH = "dual_body_mlp_causal_v2"
+DUAL_ARCHS = ("dual_body_mlp_v1", CAUSAL_ARCH)
 
 
 def _action_mlp(inputs, hidden, outputs):
@@ -29,7 +31,7 @@ def _action_mlp(inputs, hidden, outputs):
 class DualBodyMLP(nn.Module):
     """Compute the arm intent first, then condition the waist/legs on that same intent."""
 
-    def __init__(self, frames, hidden):
+    def __init__(self, frames, hidden, lateral_goal=False):
         super().__init__()
         # Head then arms form the 16-D message. Actuator order on the A3 is interleaved.
         arms = [i for i, name in enumerate(a3.JOINTS) if any(k in name for k in ("shoulder", "elbow", "wrist"))]
@@ -43,12 +45,15 @@ class DualBodyMLP(nn.Module):
         # Per 110-D frame: shared body feedback [0:101], station [101:103],
         # racket position/velocity [103:109], and time to strike [109].
         self.upper = _action_mlp(108 * frames, hidden, len(upper))
-        self.lower = _action_mlp(104 * frames + len(upper), hidden, len(lower))
+        self.lateral_goal = lateral_goal
+        self.lower = _action_mlp((104 + int(lateral_goal)) * frames + len(upper), hidden, len(lower))
 
     def forward(self, history, active):
         upper_obs = torch.cat((history[..., :101], history[..., 103:]), dim=-1)
         upper = self.upper(upper_obs.flatten(1)).float() * active.index_select(0, self.upper_joints)
         lower_obs = torch.cat((history[..., :103], history[..., 109:]), dim=-1)
+        if self.lateral_goal:
+            lower_obs = torch.cat((lower_obs, history[...,104:105]), dim=-1)
         lower = self.lower(torch.cat((lower_obs.flatten(1), upper), dim=-1))
         return torch.cat((lower.float(), upper), dim=-1).index_select(1, self.motor_order)
 
@@ -60,8 +65,8 @@ class Actor(nn.Module):
         self.norm = RunningNorm(OBS)  # one normalizer shared by every frame of the history
         self.architecture = architecture
         mask = torch.ones(ACT) if active is None else active.clone()
-        if architecture == "dual_body_mlp_v1":
-            self.net = DualBodyMLP(frames, hidden)
+        if architecture in DUAL_ARCHS:
+            self.net = DualBodyMLP(frames, hidden, architecture == CAUSAL_ARCH)
             mask[list(a3.PASSIVE)] = 0
         elif architecture == "single":
             self.net = _action_mlp(OBS * frames, hidden, ACT)
@@ -73,7 +78,7 @@ class Actor(nn.Module):
         """``history`` (B, frames, 110), oldest first -> raw actions (B, 31); passive joints 0."""
         x = self.norm(history)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.amp and x.is_cuda):
-            if self.architecture == "dual_body_mlp_v1":
+            if self.architecture in DUAL_ARCHS:
                 out = self.net(x, self.active)
             else:
                 out = self.net(x.flatten(1))

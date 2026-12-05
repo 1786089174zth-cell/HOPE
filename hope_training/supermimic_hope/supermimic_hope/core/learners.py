@@ -204,7 +204,8 @@ class PolicyLearner:
 
     def __init__(self, actor, critic, dynamics, task, cfg: LearnCfg, capture=True):
         self.actor, self.critic, self.f, self.task, self.cfg = actor, critic, dynamics, task, cfg
-        self.dual = getattr(actor, "architecture", "single") == "dual_body_mlp_v1"
+        from .nets import DualBodyMLP
+        self.dual = isinstance(getattr(actor, "net", None), DualBodyMLP)
         if not 0 <= cfg.body_reward_alpha <= 1 or (not self.dual and cfg.body_reward_alpha != 1):
             raise ValueError("body_reward_alpha must be in [0, 1] and requires a dual actor for values below 1")
         if self.dual:
@@ -240,7 +241,7 @@ class PolicyLearner:
         a_prev, q_prev = b["a_prev"][:, 0], b["qcmd_prev"][:, 0]
         history = b["history"]
         # The frame before the window carries the action before ``a_prev`` in its last-action slot.
-        a_prev2 = history[:, -1, 65:96] if history.shape[1] else a_prev
+        a_prev2 = history[:, -1, 65:96] * task.active if history.shape[1] else a_prev
         ret = torch.zeros(s.shape[0], device=s.device)
         upper_local = lower_local = ret  # all three accumulators update out of place
         reward_options = {}

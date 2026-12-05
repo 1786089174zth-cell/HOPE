@@ -48,6 +48,7 @@ def main(argv=None):
     if meta.get("supermimic_actor_architecture", "single") != architecture:
         raise SystemExit("Bundle actor architecture differs from checkpoint")
     stream = payload["config"]["task"].get("planner_replay_probability", 0) > 0
+    stream = stream or payload["config"]["task"].get("causal_stream_probability", 0) > 0
     if (meta.get("supermimic_planner_stream", "0") == "1") != stream:
         raise SystemExit("Bundle planner streaming mode differs from checkpoint")
     actor = Actor(frames, tuple(payload["config"]["actor_hidden"]), active, architecture=architecture)

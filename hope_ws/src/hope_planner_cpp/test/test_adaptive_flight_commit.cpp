@@ -63,6 +63,44 @@ TrajectorySnapshot replay(IncomingTrajectoryConfig c, double speed,
   EXPECT_FALSE(tr.poll(102.0).snapshot_ready);
   return snapshot;
 }
+TEST(AdaptiveFlightCommit, FirstValidUsesOnlyTheAvailablePrefixAndTheTimerCannotDuplicateIt) {
+  auto cfg = config();
+  cfg.adaptive.first_valid = true;
+  const auto early = replay(cfg, 1.0);
+  EXPECT_EQ(early.commit_reason, "first_valid");
+  EXPECT_LT(early.one_shot.commit_source_time_s, replay(config(),1.0).one_shot.commit_source_time_s - 0.4);
+  cfg.adaptive.stream_period_s = 0.02;
+  IncomingTrajectory a(cfg, physics()), b(cfg, physics());
+  bool saw_prefix = false, distinct_tail = false;
+  for (int i = -90; i < 180; ++i) {
+    auto left = incoming(i/kHz);
+    auto right = left;
+    if (i > 60) right.position.y() += (i-60)*0.002;
+    auto x = a.observe(left), y = b.observe(right);
+    if (i <= 60) {
+      ASSERT_EQ(x.snapshot_ready, y.snapshot_ready);
+      if (!x.snapshot_ready) continue;
+      saw_prefix = true;
+      ASSERT_EQ(x.snapshot.sample_count, y.snapshot.sample_count);
+      EXPECT_EQ(x.snapshot.one_shot.commit_source_time_s, y.snapshot.one_shot.commit_source_time_s);
+      for (size_t j = 0; j < x.snapshot.sample_count; ++j)
+        EXPECT_EQ(x.snapshot.samples[j].position, y.snapshot.samples[j].position);
+    } else if (x.snapshot_ready && y.snapshot_ready) {
+      distinct_tail |= x.snapshot.latest_sample()->position.y() != y.snapshot.latest_sample()->position.y();
+    }
+  }
+  EXPECT_TRUE(saw_prefix);
+  EXPECT_TRUE(distinct_tail);
+  IncomingTrajectory stalled(cfg, physics());
+  for (int i = -90; i < 180; ++i) {
+    auto s = incoming(i/kHz);
+    if (!stalled.observe(s).snapshot_ready) continue;
+    EXPECT_FALSE(stalled.poll(s.source_time_s+0.025).snapshot_ready);
+    return;
+  }
+  FAIL() << "no first packet";
+}
+
 TEST(AdaptiveFlightCommit, BeforeBounceUsesLatestFreeFlightAtHitDeadline) {
   const auto packet = replay(config(), 2.0);
   ASSERT_GT(packet.sample_count, 24U);

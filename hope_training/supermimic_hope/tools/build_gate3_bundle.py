@@ -45,7 +45,6 @@ p.add_argument("--waist-roll-limit", type=float, default=None,
                     "stop 0.349): the trunk overshoots the command by up to 0.047 rad in a far step forehand")
 args = p.parse_args()
 args.checkpoint, args.output = args.checkpoint.resolve(), args.output.resolve()
-args.output.mkdir(parents=True, exist_ok=False)
 sys.argv = sys.argv[:1]
 from isaaclab.app import AppLauncher
 
@@ -57,6 +56,16 @@ try:
     import onnx
     import torch
     import yaml
+    payload = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    if payload["config"].get("actor_architecture") == "dual_body_mlp_causal_v2":
+        if (args.strike_plane is not None or args.lateral_reach or args.side_split is not None
+                or args.command_clamp or args.waist_roll_limit is not None):
+            raise ValueError("Causal export uses the geometry and command mapping of its training contract")
+        from build_bundle import build
+        build(args.checkpoint, args.output, weights="raw" if args.raw else "ema")
+        sys.stdout.flush()
+        os._exit(0)
+    args.output.mkdir(parents=True, exist_ok=False)
     from hydra import compose, initialize_config_dir
     from omegaconf import OmegaConf
     import whole_body_tracking.tasks  # noqa: F401
@@ -80,7 +89,6 @@ try:
     raw = gym.make(str(cfg.task.gym_task), cfg=ec).unwrapped
     motion = raw.command_manager.get_term("motion").motion
 
-    payload = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     config = payload["config"]
     frames = int(config["frames"])
     active = torch.ones(31)

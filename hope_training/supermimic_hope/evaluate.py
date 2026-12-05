@@ -69,9 +69,12 @@ def main(argv=None):
     opts = dict(a.split("=", 1) for a in argv[1:])
     payload = torch.load(path, map_location="cpu", weights_only=False)
     cfg = from_dict(TrainCfg, payload["config"])
-    if cfg.task.planner_replay_probability:
+    if cfg.task.planner_replay_probability or cfg.task.causal_stream_probability:
         cfg.task.planner_replay_split = "heldout"
         cfg.task.planner_first_packet_only = bool(int(opts.get("first_packet_only", "0")))
+    if cfg.task.causal_stream_probability:
+        cfg.task.causal_stream_probability = 1.
+        cfg.task.causal_lock_mode = opts.get("causal_mode", cfg.task.causal_lock_mode)
     cfg.device = opts.get("device", cfg.device)
     cfg.num_envs = int(opts.get("num_envs", 1024))
     cfg.seed = int(opts.get("seed", 12345))
@@ -127,10 +130,13 @@ def main(argv=None):
     name = (f"evaluation_{payload['iteration']}{'' if short == 0 else '_short_notice'}{'' if low == 0 else '_low_ball'}"
             f"{'' if jitter == 0 else '_jitter'}{'' if contact == 'pyramidal' else '_' + contact}"
             f"{'' if handoff == 0 else '_handoff'}{'' if rush == 0 else '_rush'}{'' if high == 0 else '_high_ball'}{'' if edge == 0 else '_edge'}{'' if extra == 0 else '_extra'}{'' if cfg.task.mocap_dropout_rate == 0 else '_mocap'}{'' if plane == 0 else '_plane'}{'_push' if trainer.push_eval else ''}.json")
-    if cfg.task.planner_replay_probability:
+    if cfg.task.planner_replay_probability or cfg.task.causal_stream_probability:
         result["planner_replay_split"] = cfg.task.planner_replay_split
         result["planner_first_packet_only"] = cfg.task.planner_first_packet_only
         name = name[:-5] + ("_first.json" if cfg.task.planner_first_packet_only else "_stream.json")
+    if cfg.task.causal_stream_probability:
+        result["causal_lock_mode"] = cfg.task.causal_lock_mode
+        name = name[:-5] + "_" + cfg.task.causal_lock_mode + ".json"
     out = Path(opts["out"]) if "out" in opts else path.with_name(name)
     out.write_text(json.dumps(result, indent=2))
     for k, v in result.items():

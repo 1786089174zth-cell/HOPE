@@ -2560,6 +2560,26 @@ class PpPolicy {
         : (onnx_.obs_dim() == kObsDim177)
         ? build_obs_177(refs, st, tg, last_action_, onnx_.default_q(), cfg_.use_imu_yaw_for_targets)
         : build_obs_180(refs, st, tg, last_action_, onnx_.default_q(), cfg_.use_imu_yaw_for_targets);
+    if (onnx_.causal_stream()) {
+      const bool active = planner_engaged_ && level_.load() == 1;
+      if (active && !causal_locked_) {
+        const double y = planner_frozen_pos_w_.y()-station_session_origin_w_.y();
+        causal_locked_ = causal_immediate_ || causal_clear_count_ >= onnx_.causal_clear_packets() ||
+            tg.time_to_strike <= onnx_.causal_lock_lead(y) + 1e-8;
+        if (causal_locked_)
+          std::fprintf(stderr,"[pp hand lock] tick=%llu flight=%llu side=%d tts=%.3f y=%.3f radius=%.3f\n",
+                       static_cast<unsigned long long>(tick_idx),
+                       static_cast<unsigned long long>(planner_frozen_flight_id_), causal_last_sign_,
+                       tg.time_to_strike, y, causal_radius_);
+      }
+      obs[76] = active ? causal_radius_ : 0.0;
+      obs[81] = active && causal_locked_ ? 1.0 : 0.0;
+      if (!active && !natural_recovery_active_.load() && station_session_origin_set_) {
+        obs.segment<3>(103) = Vec3(station_session_origin_w_.x()+0.465, station_session_origin_w_.y()-0.5975, 1.11)-st.base_pos_w;
+        obs.segment<3>(106) = Vec3(1.925, 0., 0.65);
+        obs[109] = 1.2;
+      }
+    }
     if (cfg_.target_frame == PpTargetFrame::kBodyOnce) {
       const bool captured = committed_body_target_.Apply(
           obs, st, tg,
@@ -4331,6 +4351,12 @@ class PpPolicy {
     planner_frozen_pos_w_ = pos_w;
     planner_frozen_vel_w_ = effective_vel_w;
     planner_frozen_sign_ = sign;
+    if (onnx_.causal_stream()) {
+      causal_locked_ = false;
+      causal_clear_count_ = 0;
+      causal_last_sign_ = 0;
+      CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
+    }
     planner_frozen_command_seq_ = candidate.command_seq;
     planner_frozen_producer_epoch_ = candidate.producer_epoch;
     planner_frozen_flight_id_ = candidate.flight_id;
@@ -5070,6 +5096,13 @@ class PpPolicy {
       const Vec2 relative_target = Vec2(pos_w[0], pos_w[1]) - support_reference;
       constexpr double kFixedTargetToleranceM = 0.030;
       const auto& pos_box = onnx_.hp_pos_support_boxes()[eng_clip];
+      if (onnx_.causal_stream() &&
+          (!vel_w.allFinite() || !pos_w.allFinite() || !vel_in_hp_box_(eng_clip, vel_w) ||
+           pos_w.z() < pos_box[4] || pos_w.z() > pos_box[5] ||
+           ((relative_target.y() <= onnx_.causal_split()) != (sign > 0)))) {
+        set_planner_status_("causal_target_outside_support");
+        return;
+      }
       const bool x_supported = onnx_.is_fixed_home_contract()
           ? (relative_target[0] >= pos_box[0] && relative_target[0] <= pos_box[1])
           : std::fabs(relative_target[0] - reach_offset_clip_[eng_clip][0]) <= kFixedTargetToleranceM;
@@ -5583,7 +5616,7 @@ class PpPolicy {
       // prediction becomes final. This preserves the actor-entry TTS distribution measured in
       // the Build1 Runner traces; a positive command first seen after the boundary still commits
       // immediately.
-      if (tts > commit_tts) {
+      if (tts > commit_tts && !onnx_.causal_stream()) {
         if (raw_tts_contract && onnx_.uses_home_preempt_rally_contract() &&
             station_session_origin_set_) {
           const double lateral_offset =
@@ -5626,6 +5659,7 @@ class PpPolicy {
       planner_tts0_ = std::min(tts, max_tts0);
       planner_late_phase_clamped_ = false;
     }
+    if (onnx_.causal_stream()) planner_tts0_ = tts;
     planner_actor_tts0_ = tts;
     planner_engage_raw_tts_ = tts;
     planner_engage_clock_tts0_ = planner_tts0_;
@@ -5640,6 +5674,12 @@ class PpPolicy {
                                 ? cfg_.racket_vel_w_clip[eng_clip]
                                 : vel_w;
     planner_frozen_sign_ = sign;
+    if (onnx_.causal_stream()) {
+      causal_locked_ = false;
+      causal_clear_count_ = 0;
+      causal_last_sign_ = 0;
+      CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
+    }
     // A committed physical shot starts a fresh native tail. The previous shot's
     // HOME latch must not own this shot's pre-contact base target.
     native_tail_home_recovery_latched_ = false;
@@ -5717,7 +5757,16 @@ class PpPolicy {
   // fresh+valid, same side under the nearest-station heuristic (a planner re-side mid-swing
   // is ignored), locked-side band membership, speed cap, and a tts floor mirroring training's
   // midswing_resample_tts_floor so the final approach is not perturbed.
+  void CausalPacket_(double y, double lead) {
+    causal_radius_ = onnx_.causal_radius(lead);
+    const int side = y <= onnx_.causal_split() ? 1 : -1;
+    const bool clear = std::abs(y - onnx_.causal_split()) > causal_radius_;
+    causal_clear_count_ = clear ? (side == causal_last_sign_ ? causal_clear_count_+1 : 1) : 0;
+    causal_last_sign_ = side;
+  }
+
   void StreamTargetStep_(std::uint64_t tick_idx) {
+    if (onnx_.causal_stream() && causal_first_only_) return;
     // Shared-reference Planner sends one immutable target per ball. A newer
     // flight or UI mode must never move the in-progress swing's target.
     if ((cfg_.shared_session_home && !cfg_.stream_shared_home) ||
@@ -5729,7 +5778,7 @@ class PpPolicy {
          snap.cmd.flight_id != planner_frozen_flight_id_ ||
          snap.cmd.revision_id <= planner_frozen_revision_id_ ||
          snap.cmd.command_seq == planner_stream_command_seq_ ||
-         snap.cmd.swing_sign * planner_frozen_sign_ < 0.0))
+         ((!onnx_.causal_stream() || causal_locked_) && snap.cmd.swing_sign * planner_frozen_sign_ < 0.0)))
       return;  // only new revisions of the ball being swung at, on the side it was committed to
     planner_current_msg_seq_ = snap.seq;
     planner_current_producer_epoch_ = snap.producer_epoch;
@@ -5758,15 +5807,19 @@ class PpPolicy {
       pos_w = last_base_pos_ + quat_rotate(base_yaw, snap.cmd.pos_w);
       vel_w = quat_rotate(base_yaw, snap.cmd.vel_w);
     }
-    const int c = clip_id_from_swing_sign(planner_frozen_sign_);
+    const bool provisional = onnx_.causal_stream() && !causal_locked_;
+    const int c = clip_id_from_swing_sign(provisional ? snap.cmd.swing_sign : planner_frozen_sign_);
     const Vec2 tgt_xy(pos_w[0], pos_w[1]);
     const Vec2 base_xy(last_base_pos_[0], last_base_pos_[1]);
     if (onnx_.dual_planner_stream()) {
       if (!station_session_origin_set_ || !pos_w.allFinite() || !vel_w.allFinite() ||
-          snap.cmd.swing_sign != planner_frozen_sign_ ||
+          (snap.cmd.swing_sign != 1.0 && snap.cmd.swing_sign != -1.0) ||
+          (!provisional && snap.cmd.swing_sign != planner_frozen_sign_) ||
           !std::isfinite(snap.control_time_to_strike_s) || snap.control_time_to_strike_s <= 0.0) return;
       const Vec2 relative = tgt_xy - station_session_origin_w_;
       const auto& box = onnx_.hp_pos_support_boxes()[c];
+      if (onnx_.causal_stream() &&
+          ((relative.y() <= onnx_.causal_split()) != (snap.cmd.swing_sign > 0))) return;
       if (relative.x() < box[0] || relative.x() > box[1] ||
           relative.y() < box[2] || relative.y() > box[3] ||
           pos_w.z() < box[4] || pos_w.z() > box[5]) return;
@@ -5797,6 +5850,14 @@ class PpPolicy {
       planner_frozen_strike_time_ = snap.cmd.strike_time;
       planner_consumed_strike_time_ = snap.cmd.strike_time;
     }
+    if (onnx_.causal_stream()) {
+      planner_frozen_sign_ = snap.cmd.swing_sign;
+      // Same flight, same clock. Only its provisional side changes.
+      swing_dir_prev_ = planner_frozen_sign_ > 0 ? 1 : -1;
+      swing_dir_.store(swing_dir_prev_);
+      pending_swing_dir_.store(0);
+      CausalPacket_(pos_w.y()-station_session_origin_w_.y(), public_tts + clock_shift);
+    }
     ++planner_stream_revisions_;
     if (planner_stream_debug_ > 0) {
       --planner_stream_debug_;
@@ -5808,6 +5869,13 @@ class PpPolicy {
   }
   std::uint64_t planner_stream_command_seq_ = 0;
   std::uint64_t planner_stream_revisions_ = 0;
+  double causal_radius_ = 0.;
+  int causal_clear_count_ = 0, causal_last_sign_ = 0;
+  bool causal_locked_ = false;
+  bool causal_first_only_ = std::getenv("HOPE_CAUSAL_FIRST_ONLY") &&
+                            std::string(std::getenv("HOPE_CAUSAL_FIRST_ONLY")) == "1";
+  bool causal_immediate_ = std::getenv("HOPE_CAUSAL_IMMEDIATE_LOCK") &&
+                          std::string(std::getenv("HOPE_CAUSAL_IMMEDIATE_LOCK")) == "1";
   int planner_stream_debug_ = std::getenv("HOPE_STREAM_DEBUG") ? 60 : 0;
 
   // Station inversion for a racket target (110-D hitter_pure). Legacy semantics: station =

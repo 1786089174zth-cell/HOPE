@@ -82,13 +82,34 @@ def replace_actor(model, state: dict) -> None:
         slots[name].CopyFrom(numpy_helper.from_array(np.ascontiguousarray(new), name))
 
 
+def extend_lower_goal(model, state):
+    """Append normalized lateral goal to each lower-body frame in the 35,866 ONNX graph."""
+    import numpy as np
+    from onnx import helper, numpy_helper
+
+    graph = model.graph
+    concat = next(n for n in graph.node if n.name == "/net/Concat_1")
+    source = next(n for n in graph.node if n.name == "/norm/Div").output[0]
+    index = "causal_target_y_index"
+    graph.initializer.append(numpy_helper.from_array(np.array([104], dtype=np.int64), index))
+    position = list(graph.node).index(concat)
+    concat.input.append("causal_target_y")
+    graph.node.insert(position, helper.make_node("Gather", [source,index], ["causal_target_y"], axis=-1))
+    name = "actor.net.lower.0.weight"
+    weight = next(w for w in graph.initializer if w.name == name)
+    new = state["net.lower.0.weight"].cpu().numpy()
+    if list(weight.dims) != [new.shape[0],new.shape[1]-10]:
+        raise ValueError("Unexpected 35,866 lower actor input layout")
+    weight.CopyFrom(numpy_helper.from_array(new,name))
+
+
 def build(checkpoint: Path, output: Path, template: Path | None = None, weights: str = "ema") -> Path:
     import numpy as np
     import onnx
     import torch
     import yaml
 
-    from supermimic_hope.core.nets import OBS, Actor
+    from supermimic_hope.core.nets import OBS, Actor, CAUSAL_ARCH, DUAL_ARCHS
 
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     if payload.get("format") != "supermimic_hope_core_v1":
@@ -96,7 +117,7 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
     config = payload["config"]
     architecture = config.get("actor_architecture", "single")
     if template is None:
-        template = DUAL_TEMPLATE if architecture == "dual_body_mlp_v1" else TEMPLATE
+        template = DUAL_TEMPLATE if architecture in DUAL_ARCHS else TEMPLATE
     source, deploy_path = template / "exported/policy.onnx", template / "params/deploy.yaml"
     if template == DUAL_TEMPLATE:
         source, deploy_path = template / "policy.onnx", template / "deploy.yaml"
@@ -105,7 +126,8 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         raise SystemExit(f"template {template}: deploy.yaml does not belong to its policy.onnx")
     model = onnx.load(str(source))
     meta = {p.key: p.value for p in model.metadata_props}
-    if meta.get("supermimic_actor_architecture", "single") != architecture:
+    causal = architecture == CAUSAL_ARCH
+    if meta.get("supermimic_actor_architecture", "single") != ("dual_body_mlp_v1" if causal else architecture):
         raise SystemExit("template and checkpoint actor architectures differ")
     check_contract(meta, config, REPO / "hope_training/whole_body_tracking")
 
@@ -115,6 +137,8 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
     actor = Actor(int(config["frames"]), tuple(config["actor_hidden"]), active, architecture=architecture)
     actor.load_state_dict(payload[key])
     actor.eval()
+    if causal:
+        extend_lower_goal(model, actor.state_dict())
     replace_actor(model, actor.state_dict())
 
     checkpoint_sha, averaged = sha256(checkpoint), "polyak_average" if key == "actor_ema" else "raw_iterate"
@@ -130,12 +154,26 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         raise SystemExit(f"template metadata lacks {sorted(changes)}")
 
     stream = config["task"].get("planner_replay_probability", 0) > 0
-    if stream and architecture != "dual_body_mlp_v1":
+    stream = stream or causal
+    if stream and architecture not in DUAL_ARCHS:
         raise SystemExit("FT48 replay deployment requires the dual-body actor")
     if stream or "supermimic_planner_stream" in meta:
         updated = {p.key: p.value for p in model.metadata_props}
         updated["supermimic_planner_stream"] = "1" if stream else "0"
+        if causal:
+            import json
+            from supermimic_hope.core.causal_stream import DATA, contract_sha256
+            if config["task"].get("causal_contract_sha256") != contract_sha256():
+                raise ValueError("Causal bundle calibration differs from training")
+            contract = json.loads((DATA / "contract.json").read_text())
+            updated["supermimic_actor_architecture"] = architecture
+            for k in ("radius_m", "lead_upper_s", "lock_lead_s", "boundary_lock_lead_s"):
+                updated["causal_"+k] = ",".join(map(str,contract[k]))
+            updated["causal_boundary_width_m"] = str(contract["boundary_width_m"])
+            updated["causal_clear_packets"] = str(contract["clear_packets"])
+            updated["causal_hand_bounds"] = ",".join(str(contract[k]) for k in ("step_fh_y","split_y","step_bh_y"))
         onnx.helper.set_model_props(model, updated)
+        onnx.checker.check_model(model)
     output.mkdir(parents=True, exist_ok=False)
     (output / "exported").mkdir()
     (output / "params").mkdir()

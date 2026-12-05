@@ -88,8 +88,28 @@ class PpOnnxPolicy {
     }
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
+    const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
+    causal_stream_ = architecture == "dual_body_mlp_causal_v2";
+    if (causal_stream_) {
+      causal_radius_ = ToVec(LookupMeta(md, alloc, "causal_radius_m"));
+      causal_bins_ = ToVec(LookupMeta(md, alloc, "causal_lead_upper_s"));
+      causal_lock_lead_ = ToVec(LookupMeta(md, alloc, "causal_lock_lead_s"));
+      causal_bounds_ = ToVec(LookupMeta(md, alloc, "causal_hand_bounds"));
+      causal_near_lead_ = ToVec(LookupMeta(md, alloc, "causal_boundary_lock_lead_s"));
+      causal_near_width_ = std::stod(LookupMeta(md, alloc, "causal_boundary_width_m"));
+      causal_clear_ = std::stoi(LookupMeta(md, alloc, "causal_clear_packets"));
+      if (!dual_planner_stream_ || causal_radius_.size() != 5 || causal_bins_.size() != 4 ||
+          causal_lock_lead_.size() != 4 || causal_bounds_.size() != 3 || causal_clear_ < 1 ||
+          !causal_near_lead_.allFinite() || causal_near_lead_.size() != 2 || causal_near_lead_.minCoeff() <= 0 ||
+          !std::isfinite(causal_near_width_) || causal_near_width_ <= 0 || !causal_radius_.allFinite() || !causal_lock_lead_.allFinite() ||
+          !causal_bins_.allFinite() || !causal_bounds_.allFinite() ||
+          causal_radius_.minCoeff() <= 0 || causal_lock_lead_.minCoeff() <= 0 ||
+          !std::is_sorted(causal_bins_.data(), causal_bins_.data()+4) ||
+          !std::is_sorted(causal_bounds_.data(), causal_bounds_.data()+3))
+        throw std::runtime_error("invalid causal four-stroke calibration");
+    }
     if (dual_planner_stream_ &&
-        (obs_frames_ != 10 || LookupMetaOptional(md, alloc, "supermimic_actor_architecture") != "dual_body_mlp_v1" ||
+        (obs_frames_ != 10 || (!causal_stream_ && architecture != "dual_body_mlp_v1") ||
          LookupMetaOptional(md, alloc, "hitter_pure_station_contract") != "fixed_session_anchor_v1"))
       throw std::runtime_error("dual-body target streaming requires the 10-frame fixed-HOME bundle");
 
@@ -3429,6 +3449,17 @@ class PpOnnxPolicy {
   }
 
   // Frames per ONNX input (1 unless the model declares obs_frame_history).
+  bool causal_stream() const { return causal_stream_; }
+  double causal_radius(double lead) const {
+    return causal_radius_[std::lower_bound(causal_bins_.data(), causal_bins_.data()+4, lead) - causal_bins_.data()];
+  }
+  double causal_split() const { return causal_bounds_[1]; }
+  int causal_clear_packets() const { return causal_clear_; }
+  double causal_lock_lead(double y) const {
+    const int family = y <= causal_split() ? (y < causal_bounds_[0] ? 2 : 0) : (y > causal_bounds_[2] ? 3 : 1);
+    if (family < 2 && std::abs(y-causal_split()) <= causal_near_width_) return causal_near_lead_[family];
+    return causal_lock_lead_[family];
+  }
   bool dual_planner_stream() const { return dual_planner_stream_; }
   int obs_frames() const { return obs_frames_; }
   // Forget the frame history: the next policy tick seeds every slot with its own frame.
@@ -3812,7 +3843,11 @@ class PpOnnxPolicy {
   int gait_max_cycles_ = 0;
   double gait_velocity_max_ = 0.0;
   std::vector<float> obs_f_;
-  bool dual_planner_stream_ = false;
+  bool dual_planner_stream_ = false, causal_stream_ = false;
+  Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
+  Eigen::VectorXd causal_near_lead_;
+  double causal_near_width_ = 0.;
+  int causal_clear_ = 0;
   int obs_frames_ = 1;                 // consecutive frames per ONNX input
   std::vector<float> obs_history_;     // obs_frames_ frames, oldest first
   bool obs_history_seeded_ = false;

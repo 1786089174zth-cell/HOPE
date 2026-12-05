@@ -440,6 +440,11 @@ class TaskCfg:
     target_stream_white: float = 0.2
     # Replace this fraction of questions' announcement clocks and public targets with
     # FT48 field revision sequences. The nominal task and reward retain the sampled ball.
+    causal_stream_probability: float = 0.0
+    causal_lock_mode: str = "delayed"
+    causal_contract_sha256: str = ""
+    causal_return_weight: float = 3.0
+    causal_revision_share: float = 0.15
     planner_replay_probability: float = 0.0
     planner_replay_split: str = "train"
     planner_first_packet_only: bool = False
@@ -650,7 +655,7 @@ def paddle_contact(v_in, v_racket, normal, spin, radius=0.02, with_spin=False):
     return v_out, spin - torch.cross(n, d_tan, dim=-1) / (2.0 / 3.0 * radius)
 
 
-def flight_landing(p0, v, w, table_z=0.78, steps=36, dt=0.03, drag=0.12453915600992894, magnus=0.00379260504480258):
+def flight_landing(p0, v, w, table_z=0.78, steps=36, dt=0.03, drag=0.12453915600992894, magnus=0.00379260504480258, net_x=None):
     """Where a ball launched from ``p0`` with velocity ``v`` and spin ``w`` comes down to table height
     (ball centre ``table_z``): (B, 2), station-relative like ``p0``. The simulator's flight model
     (quadratic drag, Magnus) on a fixed 30 ms grid with the crossing solved inside its step: accurate to
@@ -660,11 +665,18 @@ def flight_landing(p0, v, w, table_z=0.78, steps=36, dt=0.03, drag=0.12453915600
     g = torch.zeros_like(p0)  # built on the device: nothing may be copied from the host inside a captured update
     g[:, 2] = -9.81
     p, landed, where = p0, torch.zeros_like(p0[:, 0], dtype=torch.bool), p0[:, :2]
+    if net_x is not None:
+        clearance = torch.full_like(p[:,0], -1.)
     for _ in range(steps):
         half = v + 0.5 * dt * (g - drag * v.norm(dim=-1, keepdim=True) * v + magnus * torch.cross(w, v, dim=-1))
         a = g - drag * half.norm(dim=-1, keepdim=True) * half + magnus * torch.cross(w, half, dim=-1)  # midpoint rule
         v_next = v + a * dt
         p_next = p + 0.5 * (v + v_next) * dt
+        if net_x is not None:
+            passed = ~landed & (p[:,0] < net_x) & (p_next[:,0] >= net_x)
+            frac = ((net_x-p[:,0])/(p_next[:,0]-p[:,0]).clamp_min(1e-6)).clamp(0,1)
+            height = torch.lerp(p[:,2],p_next[:,2],frac) - (0.76 + 0.1525 + 0.02)
+            clearance = torch.where(passed,height,clearance)
         cross = (~landed) & (p_next[:, 2] <= table_z) & (v_next[:, 2] < 0)
         # inside the step the ball follows p + v tau + a tau^2 / 2: solve its height for the table
         h = (p[:, 2] - table_z).clamp_min(0.0)
@@ -677,7 +689,44 @@ def flight_landing(p0, v, w, table_z=0.78, steps=36, dt=0.03, drag=0.12453915600
         where = torch.where(cross[:, None], p[:, :2] + v[:, :2] * tau[:, None] + 0.5 * a[:, :2] * tau[:, None].square(), where)
         landed = landed | cross
         p, v = p_next, v_next
-    return torch.where(landed[:, None], where, p[:, :2])
+    xy = torch.where(landed[:, None], where, p[:, :2])
+    if net_x is not None:
+        return xy, clearance, landed
+    return xy
+
+
+def contacted_return(ball, incoming, spin, tts, previous, current, dt):
+    """Swept disc contact within one control step and its PPQ004 outgoing flight.
+    A smooth legal-landing margin supplies gradient only after a physical face crossing.
+    """
+    r0, _, n0 = previous
+    r1, rv, n1 = current
+    accel = -0.124539156 * incoming.norm(dim=-1,keepdim=True)*incoming + 0.003992791 * torch.cross(spin,incoming,dim=-1)
+    accel = accel.clone()
+    accel[:,2] -= 9.81
+    age = (-tts).clamp(-.12,.12)[:,None]
+    b0 = ball + incoming*(age-dt) + .5*accel*(age-dt).square()
+    b1 = ball + incoming*age + .5*accel*age.square()
+    sign = torch.where(((b0-r0)*n0).sum(-1,keepdim=True) < 0,-1.,1.)
+    n0, n1 = n0*sign, n1*sign
+    d0 = ((b0-r0)*n0).sum(-1)-.02
+    d1 = ((b1-r1)*n1).sum(-1)-.02
+    alpha = (d0/(d0-d1).clamp_min(1e-6)).clamp(0,1)[:,None]
+    normal = torch.nn.functional.normalize(torch.lerp(n0,n1,alpha),dim=-1)
+    point = torch.lerp(b0,b1,alpha)
+    rel = point-torch.lerp(r0,r1,alpha)
+    tangent = rel-normal*(normal*rel).sum(-1,keepdim=True)
+    radial = tangent.norm(dim=-1)
+    hit = (d0 >= 0) & (d1 < 0) & (radial <= .085) & (tts.abs() <= .10)
+    omega = torch.cross(normal,(n1-n0)/dt,dim=-1)
+    surface = torch.lerp(previous[1],rv,alpha) + torch.cross(omega,tangent,dim=-1)
+    vo, wo = paddle_contact(incoming+accel*(age-dt+alpha*dt),surface,normal,spin,with_spin=True)
+    net = .58+1.37
+    xy, clearance, landed = flight_landing(point,vo,wo,magnus=.003992791,net_x=net)
+    margin = torch.minimum(torch.minimum(xy[:,0]-net,net+1.37-xy[:,0]),.7625-(xy[:,1]+.34).abs())
+    quality = torch.sigmoid(clearance/.025) * torch.sigmoid(margin/.04) * landed
+    legal = hit & landed & (clearance>0) & (margin>0)
+    return hit, legal, hit.float()*(.25+.75*quality)
 
 
 def _envelope(t, T):
@@ -701,6 +750,14 @@ class FourStrokeTask:
         self.N, self.device = N, dev
         f32 = dict(dtype=torch.float32, device=dev)
         self.gen = torch.Generator(device=dev).manual_seed(seed + 1)
+        self.causal = None
+        if not 0 <= cfg.causal_revision_share <= 1:
+            raise ValueError("causal_revision_share must be in [0,1]")
+        if not 0 <= cfg.causal_stream_probability <= 1:
+            raise ValueError("causal_stream_probability must be in [0,1]")
+        if cfg.causal_stream_probability and (cfg.planner_replay_probability or cfg.extra_probability
+                                               or max(cfg.target_error) or cfg.retime_probability):
+            raise ValueError("Causal native replay owns its target, bank row and clock")
         self.planner_replay = None
         if not 0 <= cfg.planner_replay_probability <= 1:
             raise ValueError("planner_replay_probability must be in [0, 1]")
@@ -788,7 +845,23 @@ class FourStrokeTask:
         # ... | +0.10 | step backhand in the bank; -0.68 and +0.44 with the step strokes of the extra bank).
         ok &= ~((family == 0) & (pos[:, 1] < right)) & ~((family == 2) & (pos[:, 1] > right))
         ok &= ~((family == 1) & (pos[:, 1] > left)) & ~((family == 3) & (pos[:, 1] < left))
+        if cfg.causal_stream_probability and cfg.planner_replay_split == "train":
+            # Action-only questions must respect the same physical parent split.
+            parent = bank["physics_parent_row"][keep]
+            ok &= (parent < 0) | ((parent * 2654435761 % 4294967296) % 5 != 0)
         keep, family, pos, lead = keep[ok], family[ok], pos[ok], lead[ok]
+        if cfg.causal_stream_probability:
+            from .causal_stream import CausalBank, contract_sha256
+            digest = contract_sha256()
+            if cfg.causal_contract_sha256 and cfg.causal_contract_sha256 != digest:
+                raise ValueError("Causal schedule differs from checkpoint calibration")
+            cfg.causal_contract_sha256 = digest
+            self.raw_bank_rows = keep
+            self.causal = CausalBank(cfg.planner_replay_split, cfg.causal_lock_mode,
+                                     cfg.planner_first_packet_only, keep, dev, self.dt, STRIKE_FRAME,
+                                     enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0)
+            self.causal_id = torch.zeros(N, dtype=torch.long, device=dev)
+            self.causal_active = torch.zeros(N, dtype=torch.bool, device=dev)
         self.q_pos = torch.tensor(pos, **f32)
         self.q_vel = torch.tensor(bank["target_velocity"][keep], **f32)
         self.q_vin = torch.tensor(bank["incoming_velocity"][keep], **f32)  # the ball just before contact
@@ -1001,6 +1074,8 @@ class FourStrokeTask:
                        falls=z(1), resets=z(1), torque=z(1), torque_stroke=z(1), stroke_ticks=z(1), beyond=z(1), terms={})
         if cfg.retime_probability > 0:  # per (earlier, unmoved, later): strikes, hits, racket along the velocity, landing, position
             self._m["retime"] = z(5, 3)
+        if self.causal is not None:
+            self._m["causal_counts"] = z(8)
         self._stroke_table = z(N)  # deepest table penetration since the announcement
         self.max_step_reward = self.dt * (sum(TRACK_WEIGHTS.values()) + cfg.racket_position
                                           + cfg.racket_velocity + cfg.racket_normal + cfg.racket_drive
@@ -1010,7 +1085,8 @@ class FourStrokeTask:
                                           + cfg.heading + cfg.feet_heading
                                           + cfg.direct_arm + cfg.direct_face + cfg.direct_drive + cfg.direct_action
                                           + cfg.left_arm + cfg.feet_slip + cfg.stance_command + cfg.waist_rest
-                                          + cfg.direct_waist_roll + cfg.racket_blade)
+                                          + cfg.direct_waist_roll + cfg.racket_blade
+                                          + (cfg.causal_return_weight if self.causal is not None else 0.))
 
     # ------------------------------------------------------------------ random helpers
     def _rand(self, *shape):
@@ -1140,6 +1216,16 @@ class FourStrokeTask:
             self.notice[ids] = lead
             self.short[ids] = torch.where(trace > 0, (lead >= cfg.short_notice_min_s) & (lead < self.T[family]), self.short[ids])
             self.rush[ids] = torch.where(trace > 0, lead < cfg.short_notice_min_s, self.rush[ids])
+        if self.causal is not None:
+            trace = self.causal.draw(family, self._rand(n), (self._rand(n) < cfg.causal_revision_share) & (cfg.planner_replay_split == "train"))
+            active = self._rand(n) < cfg.causal_stream_probability
+            chosen = self.causal.rows[trace]
+            self.causal_id[ids], self.causal_active[ids] = trace, active
+            self.row[ids] = torch.where(active, chosen, row)
+            self.jit_pos[ids] = torch.where(active[:,None], self.causal.intercept[trace]-self.q_pos[chosen], self.jit_pos[ids])
+            self.jit_vel[ids] = torch.where(active[:,None], 0., self.jit_vel[ids])
+            lead = torch.where(active, self.causal.start[trace], lead)
+            self.notice[ids] = lead
         self._stroke_table[ids] = 0.0
         self.k[ids] = STRIKE_FRAME - torch.round(lead / self.dt).long()
         self.wait[ids] = -1
@@ -1280,6 +1366,13 @@ class FourStrokeTask:
         if pace is not None:  # every rate above is per second of phase
             ref[:, 7:13] *= pace[:, None]
             ref[:, 13 + NJ:] *= pace[:, None]
+        if getattr(self, "causal", None) is not None:
+            public = self._causal_tick()
+            # The same reference is used by reset, tracking, termination and imagined rollouts.
+            # A privileged final-hand clip would otherwise disclose the answer via RSI as well.
+            true_side = torch.where(self.family % 2 == 0, 1., -1.)
+            neutral = self.causal_active & (public[:,8] != true_side)
+            ref = torch.where(neutral[:,None], self.hold_ref[None], ref)
         ref = torch.where(in_hold[:, None], self.hold_ref[None], ref)
         return ref, tts, in_hold, startup
 
@@ -1466,6 +1559,9 @@ class FourStrokeTask:
         out[:, 13 + NJ:] = torch.where(moving, rate, torch.zeros_like(v))
         return out
 
+    def _causal_tick(self):
+        return self.causal.tables[self.causal_id, (STRIKE_FRAME-self.k).clamp(0,STRIKE_FRAME)]
+
     def tape(self):
         """Exogenous record of the current tick (cached until the clock advances)."""
         if self._tape is None:
@@ -1514,6 +1610,23 @@ class FourStrokeTask:
                 handoff=torch.where(self.entry >= 0, handoff_weight(
                     self.entry.float() * self.dt, self.cfg.entry_handoff_s), torch.zeros_like(tts)),
             )
+            if self.causal is not None:
+                public = self._causal_tick()
+                active = self.causal_active
+                visible = (public[:,9] > 0) & ~startup
+                locked = (public[:,8] != 0) & visible
+                self._tape.update(
+                    obs_tpos=torch.where(active[:,None], torch.where(visible[:,None], public[:,:3], self._idle_pos), self._tape["obs_tpos"]),
+                    obs_tvel=torch.where(active[:,None], torch.where(visible[:,None], public[:,3:6], self._idle_vel), self._tape["obs_tvel"]),
+                    obs_tts=torch.where(active, torch.where(visible, tts + public[:,6], IDLE_TTS), public_tts),
+                    causal_flight=active.float(),
+                    stroke_reference=((~active) | (locked & (public[:,8] == self._tape["sign"]))).float(),
+                    tts=torch.where(active & ~startup, tts+self.causal.contact_offset[self.causal_id],tts),
+                    vin=torch.where(active[:,None], self.causal.incoming[self.causal_id,:3], self.q_vin[row]),
+                    spin=torch.where(active[:,None], self.causal.incoming[self.causal_id,3:], self.q_spin[row]),
+                    forecast_radius=torch.where(active & visible, public[:,7], 0.),
+                    hand_locked=torch.where(active, locked, ~startup).float(),
+                    idle=torch.where(active, ~visible, startup).float())
             if self.timing_aim is not None:
                 self._tape["timing_aim"] = self.timing_aim[row]
         return self._tape
@@ -1622,8 +1735,13 @@ class FourStrokeTask:
         R = quat_to_matrix(quat_mul(quat, quat_exp(rpy)))
         forward = R[:, :2, 0]
         forward = forward / forward.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+        prior = a_prev * self.active
+        if "hand_locked" in tape:
+            prior = prior.clone()
+            prior[:,a3.PASSIVE[0]] = tape["forecast_radius"]
+            prior[:,a3.PASSIVE[1]] = tape["hand_locked"]
         return torch.cat((
-            w, q - tape["q0"], qd, a_prev * self.active, -R[:, 2, :], forward,
+            w, q - tape["q0"], qd, prior, -R[:, 2, :], forward,
             -p_m[:, :2], tpos - p_m, tape["obs_tvel"], tape.get("obs_tts", tape["tts"])[:, None],  # tapes made by hand have one clock
         ), -1)
 
@@ -1668,14 +1786,18 @@ class FourStrokeTask:
                        root_height=cfg.root_height, trunk_ori=cfg.trunk_upright, feet_ori=cfg.feet_flat,
                        root_xy=cfg.station, feet_station=cfg.feet_station, root_heading=cfg.heading,
                        feet_heading=cfg.feet_heading)
+        body_weight = None
+        if "swing" in tape and cfg.extra_free + cfg.extra_urgent_free > 0:
+            body_weight = 1 - tape["swing"][:,None]*self.upper
+        if "stroke_reference" in tape:
+            body_weight = 1 - (1-tape["stroke_reference"][:,None])*self.upper
         tracked = tracking_terms(s, bodies, ref, ref_bodies, self.track, self.feet,
                                  cfg.feet_position_std, cfg.root_height_std, cfg.feet_height_std,
                                  self.trunk, cfg.trunk_upright_std, cfg.feet_flat_std if cfg.feet_flat > 0 else None,
                                  ((cfg.station_std, cfg.feet_station_std, cfg.heading_std)
                                   + ((cfg.feet_heading_std,) if cfg.feet_heading > 0 else ()))
                                  if cfg.station + cfg.feet_station + cfg.heading > 0 else None,
-                                 weight=(1 - tape["swing"][:, None] * self.upper)
-                                 if "swing" in tape and cfg.extra_free + cfg.extra_urgent_free > 0 else None)
+                                 weight=body_weight)
         terms = {k: weights[k] * v for k, v in tracked.items()}
         smooth = tape["smooth"] if "smooth" in tape else 1.0  # per joint: TaskCfg.extra_front_smooth
         joint_rate = smooth * (a - a_prev).square()
@@ -1690,6 +1812,8 @@ class FourStrokeTask:
         # Strike interface: racket on the moving contact path, at the commanded velocity and face.
         tts = tape["tts"]
         gate = ((tts.abs() <= cfg.strike_window_s + 1e-6) & (tape["in_hold"] < 0.5)).float()
+        if "stroke_reference" in tape:
+            gate = gate * tape["stroke_reference"]
         rpos, rvel, rnormal = self.racket(bodies, tape["sign"])
         tvel = tape["tvel"]
         path = tape["tpos"] - tvel * tts[:, None]
@@ -1793,6 +1917,11 @@ class FourStrokeTask:
                                                torch.clamp_min).abs() * self.keepout
             beyond = torch.maximum(beyond, projected)
         terms["range_keepout"] = cfg.range_keepout * (1 - torch.exp(-beyond.square().sum(-1) / cfg.range_keepout_std ** 2))
+        if "causal_flight" in tape and s_prev is not None and cfg.causal_return_weight:
+            previous = self.racket(self.kin(s_prev),tape["sign"])
+            _, _, quality = contacted_return(tape["tpos"],tape["vin"],tape["spin"],tts,previous,
+                                             (rpos,rvel,rnormal), self.dt)
+            terms["causal_return"] = cfg.causal_return_weight * tape["causal_flight"] * (1-tape["in_hold"]) * quality
         total = self.dt * sum(terms.values())
         if body_joints is not None:
             if detail:
@@ -1857,6 +1986,18 @@ class FourStrokeTask:
         pos, vel = info["racket_pos_err"], info["racket_vel_err"]
         normal = torch.rad2deg(torch.acos(info["racket_cos"].clamp(-1, 1)))
         m["strikes"] += fam.sum(0)
+        if "causal_counts" in m:
+            active = strike & self.causal_active
+            first_side = self.causal.first_side[self.causal_id]
+            correct_side = torch.where(tape["tpos"][:,1] <= self.cfg.side_bounds[1],1.,-1.)
+            received = active & (first_side != 0)
+            wrong_first = received & (first_side != correct_side)
+            last_side = self._causal_tick()[:,8]
+            locked = active & (last_side != 0)
+            values = (active, received, wrong_first, wrong_first & (last_side == correct_side),
+                      locked, locked & (last_side != correct_side),
+                      received*self.causal.notice_lead[self.causal_id], locked*self.causal.lock_lead[self.causal_id])
+            m["causal_counts"] += torch.stack([x.sum() for x in values])
         m["pos"] += (fam * (pos < 0.075)[:, None]).sum(0)
         comp = (pos < 0.075) & (vel < 0.5) & (normal < 15.0)
         m["comp"] += (fam * comp[:, None]).sum(0)
@@ -1929,6 +2070,14 @@ class FourStrokeTask:
             out[f"{name}/short_notice_strikes"] = m["short_strikes"][f].clone()
             out[f"{name}/short_notice_hit_rate"] = m["short_comp"][f] / m["short_strikes"][f].clamp_min(1)
             out[f"{name}/rush_hit_rate"] = m["rush_comp"][f] / m["rush_strikes"][f].clamp_min(1)
+        if "causal_counts" in m:
+            attempts, seen, wrong, corrected, locked, missed, first_sum, lock_sum = m["causal_counts"].clone()
+            out.update({"planner/completed_strikes": attempts, "planner/received": seen,
+                        "planner/first_wrong": wrong, "planner/corrected_before_lock": corrected,
+                        "planner/locked": locked, "planner/locked_wrong": missed,
+                        "planner/mean_first_lead_s": first_sum/seen.clamp_min(1),
+                        "planner/mean_lock_lead_s": lock_sum/locked.clamp_min(1)})
+            m["causal_counts"].zero_()
         if "retime" in m:  # TaskCfg.retime_probability: strike moved earlier / not at all / later
             rt = m["retime"]
             for j, name in enumerate(("earlier", "unmoved", "later")):

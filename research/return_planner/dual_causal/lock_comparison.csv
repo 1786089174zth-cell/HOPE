@@ -1,0 +1,5 @@
+mode,flights,received,first_wrong,corrected,locked,locked_wrong
+late,724,451,11,0,451,11
+immediate,724,452,16,0,452,16
+delayed,724,452,16,2,452,16
+first_only,724,452,16,0,452,16

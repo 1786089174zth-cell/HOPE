@@ -154,6 +154,8 @@ def parser():
     p.add_argument("--output", help="new result directory; generated automatically by default")
     p.add_argument("--runtime", help="one-time environment config override")
     p.add_argument("--check", action="store_true", help="load the actual Runner policy, print resolved run; do not start simulation")
+    p.add_argument("--causal-mode", choices=("delayed","immediate","late"), default="delayed",
+                   help="causal four-stroke comparison under matched scene seeds")
     p.add_argument("--first-packet-only", action="store_true",
                    help="dual-body comparison with identical first-packet scheduling and no revisions")
     p.add_argument("--dry-run", action="store_true", help="alias for --check")
@@ -314,6 +316,15 @@ def execute(args):
             params = packetizer["hope_ball_flight_packetizer"]["ros__parameters"]
             params.update(ft48["hope_ball_flight_packetizer"]["ros__parameters"])
             params["adaptive_stream_period_s"] = 0.0 if args.first_packet_only else 0.02
+            if inspection.get("causal_planner_stream"):
+                # Withhold revisions only after the Runner has admitted the first command.
+                params["adaptive_stream_period_s"] = .02
+                scene_env["HOPE_CAUSAL_FIRST_ONLY"] = "1" if args.first_packet_only else "0"
+                physics["hope_planner"]["ros__parameters"]["wire_identity_state_file"] = str(out / "wire_identity.state")
+                params["adaptive_first_valid"] = args.causal_mode != "late"
+                scene_env["HOPE_CAUSAL_IMMEDIATE_LOCK"] = "0" if args.causal_mode == "delayed" else "1"
+            elif args.causal_mode != "delayed":
+                raise ValueError("causal-mode requires the causal four-stroke bundle")
             stream_path = out / "packetizer.yaml"
             stream_path.write_text(yaml.safe_dump(packetizer))
             scene_env["PP_PACKETIZER_CONFIG"] = str(stream_path)

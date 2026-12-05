@@ -21,6 +21,8 @@ struct AdaptiveCommitConfig {
   // target is sent exactly when it was; 0 = that one target only (the Runner freezes it).
   double stream_period_s = 0.0;
   double stream_floor_s = 0.04;
+  // Publish the first fresh physical fit as soon as the incoming gate admits it.
+  bool first_valid = false;
 };
 
 struct CommitPredictionConfig {

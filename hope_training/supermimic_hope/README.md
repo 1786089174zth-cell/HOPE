@@ -77,3 +77,30 @@ The teacher fits a four-stroke arm trajectory against the sensitivity of the ret
 Start with [the cost and its inputs](docs/landing_window_ik.md), [timing validation](docs/landing_window_validation.md) and [the frozen FT89 comparison](docs/fixed_ft89_recovery.md). The teacher samples and mesh calibration are in `assets/landing_window/`. Run `python -m pytest tests/test_window_ik.py` here with compatible NumPy, PyTorch, SciPy and pytest installations plus the dependencies in `requirements.txt`.
 
 For the full recorded-clip and direct-bank evaluations, supply the data listed in [replay_inputs.json](replay_inputs.json). The paths are relative to the root of the original dongc1/nohope checkout at commit `134ff16b86b33cd9db2ab482b5c8e61a35a1ce4a`. Fetch the Git LFS contents in that checkout. Pass the four-stroke asset folder to `--assets` and the steady1 question bank to the direct-window scripts. The manifest gives the unpacked content sizes and SHA-256 values. The validation documents give the evaluation commands.
+
+### 四动作双 MLP 的因果来球训练
+
+在本目录运行 `./train_causal_stream.sh` 会用随机初始化的上下身 MLP 启动训练。动作示范、原发球题库和上下身奖励权重沿用 35,866 的配方。默认 75% 的题目采用原题库发球初态和原生 C++ Planner 的逐帧指令，25% 保留原题库的单目标动作练习。训练按动作类别抽样，在有真实跨侧更新的类别中，15% 的回放抽样专门抽取这类球。评估按留出的发球逐一计数。
+
+首包取通过 FT48 来球识别和物理拟合后的第一份有效指令。每颗球保留相同的 flight ID，Planner 可约每 20 ms 修正目标，Runner 在锁手前可改侧，在锁手后保留同侧修正，最后 40 ms 冻结。机器人根据已收到的预计击球时刻查询训练集标定的横向误差半径。两次连续新包的误差区间均落在同侧即可锁手，时间不足时按当前可见目标所在的动作区域锁手。四类动作的时限来自冻结 35,866 的站立起始改判实验，分界附近 8 cm 另做标定。该时限是群体估计。实机延迟、相机误差和连续移动姿态下的准备时间需要另行测量。
+
+训练和部署共用 110 维、10 帧的输入尺寸。新模型通过 `dual_body_mlp_causal_v2` 声明两项输入，前次被动头部命令原有的两个零位分别传入误差半径和锁手标记。下身 MLP 额外读取击球点的横向坐标。在准备阶段，训练保留平衡和动作平滑奖励；手型未确定时，挥拍示范和手型相关击球奖励均不生效。球拍触球、过网和落点从真实来球状态另算。训练日志的 `planner/mean_first_lead_s` 和 `planner/mean_lock_lead_s` 按完成击球时钟的轨迹分别统计。
+
+**复现与评估**
+
+- `tools/real/causal_bank.py` 从发球初态生成 300 Hz 模拟观测。原生预测器的输入只有时戳和 XYZ。重建过平面的位置和原题的横向、高度合成误差须在 3 cm 内。重建不符的行单独记录，有效重建但未收到指令的球保留在分母。训练、留出按物理母题 ID 拆分。
+- `tools/real/motor_notice.py` 测量旧 EMA 从站立等待或已有反侧目标时的动作准备时间。`tools/real/score_schedule.py` 校核标定参数并输出锁手统计。`tools/real/paired_stream.py CHECKPOINT --out results.csv` 用相同起始姿态、来球和机器人参数进行四组对照，用 MuJoCo 球拍网格检查触球，再算过网和首次落点。它重放击球附近 ±75 ms，使用来球在击球点的局部二阶飞行近似。`late_swing_proxy` 表示锁对手且未触球、球拍距真实击球点最近时已晚过 20 ms 并进入 8.5 cm 范围，仅用于诊断。
+- `tools/build_bundle.py CHECKPOINT OUTPUT_DIR` 导出带标定数据的 EMA 和部署配置。`run_gate3.sh` 可选 `--causal-mode delayed|immediate|late` 和 `--first-packet-only`。实机桥接配置名为 `dual_causal_stream`。
+
+[原题库提前量统计](../../research/return_planner/dual_causal/heldout/lead.csv) · [锁手统计](../../research/return_planner/dual_causal/lock_comparison.csv) · [35,866 逐球配对结果](../../research/return_planner/dual_causal/paired_35866.csv) · [校准参数](../../research/return_planner/dual_causal/contract.json)
+
+在相同的 724 个留出发球和初始站姿上，冻结 35,866 的 EMA 得到以下结果。每行分母均包含未收到可用指令的来球。
+
+| 指令方式 | 球拍网格触球 | 过网且落在对方台内 |
+|---|---:|---:|
+| FT48 晚首包，持续更新 | 198 | 1 |
+| 早首包，立即锁手，持续更新 | 335 | 153 |
+| 早首包，延后锁手，持续更新 | 336 | 153 |
+| 早首包，延后锁手，只保留首包 | 243 | 69 |
+
+早发两组共用的首包在 16 球上判错手。允许延后锁手纠正了其中 2 球，同时把另外 2 球从正确侧改到了错误侧。新策略独立完成了两轮随机初始化训练和 ONNX 导出。两轮模型在完整 Gate3 仿真中于首个发球前失稳，该次记录为 0 次发球、1 次跌倒。

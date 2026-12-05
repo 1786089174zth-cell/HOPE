@@ -31,16 +31,18 @@ BINARY = LOGS / "planner_targets" / "commit_replay"
 FLOOR, RADIUS, PLANE_AHEAD, G = 0.031, 0.02, 0.58, 9.81
 
 
-def build():
+def build(binary=BINARY):
     source = HERE / "commit_replay.cpp"
-    if BINARY.exists() and BINARY.stat().st_mtime >= source.stat().st_mtime:
-        return
-    BINARY.parent.mkdir(parents=True, exist_ok=True)
-    planner = SUPERGATE / "native" / "planner"
+    planner = HERE.parents[3] / "hope_ws/src/hope_planner_cpp"
     names = ["batch_physics_estimator", "spin_estimator", "trajectory_predictor", "racket_target_planner", "incoming_trajectory",
              "adaptive_flight_commit", "post_net_one_shot"]
+    sources = [planner/"src"/f"{n}.cpp" for n in names]
+    deps = [source, *sources, *(planner/"include/hope_planner_cpp").glob("*.hpp")]
+    if binary.exists() and binary.stat().st_mtime >= max(p.stat().st_mtime for p in deps):
+        return
+    binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["g++", "-std=c++20", "-O2", f"-I{planner / 'include'}", "-I/usr/include/eigen3", str(source),
-                    *[str(planner / "src" / f"{n}.cpp") for n in names], "-lyaml-cpp", "-o", str(BINARY)], check=True)
+                    *map(str,sources), "-lyaml-cpp", "-o", str(binary)], check=True)
 
 
 def commits(t, p, plane, gate, lead):

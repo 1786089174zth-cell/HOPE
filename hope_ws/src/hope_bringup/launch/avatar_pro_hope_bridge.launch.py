@@ -31,11 +31,13 @@ def generate_launch_description():
             for suffix in ("", "/pre_net", "/stream", "/serve_spin", "/flight_spin")
         ]
         mobile_schedule = [PathJoinSubstitution([FindPackageShare("hope_planner_cpp"), "config", "ft48_137000", "model21800_flight_packetizer.yaml"]), {"ft89_feature_state_file": str(Path.home() / ".local" / "share" / "hope-foxglove" / "ft48-controls" / "mask")}]
-    if os.environ.get("HOPE_PACKETIZER_PROFILE") == "dual_mlp_stream":
+    if os.environ.get("HOPE_PACKETIZER_PROFILE") in ("dual_mlp_stream","dual_causal_stream"):
         mobile_schedule = [
             PathJoinSubstitution([FindPackageShare("hope_planner_cpp"), "config",
                                   "ft48_137000", "model21800_flight_packetizer.yaml"]),
-            {"adaptive_stream_period_s": 0.02, "ft89_feature_state_file": ""},
+            {"adaptive_stream_period_s": 0.02,
+             "adaptive_first_valid": os.environ.get("HOPE_PACKETIZER_PROFILE") == "dual_causal_stream",
+             "ft89_feature_state_file": ""},
         ]
     if os.environ.get("HOPE_PACKETIZER_PROFILE") == "model159000":
         mobile_schedule = [PathJoinSubstitution([FindPackageShare("hope_planner_cpp"), "config", "ft89_159000", "model21800_flight_packetizer.yaml"]), {"ft89_feature_state_file": str(Path.home() / ".local" / "share" / "hope-foxglove" / "ft89-controls" / "mask")}]

@@ -47,6 +47,7 @@ void AdaptiveFlightCommit::reset() noexcept {
   have_saved_ = false;
   deadline_s_ = std::numeric_limits<double>::infinity();
   last_evaluation_s_ = last_pushed_s_ = -std::numeric_limits<double>::infinity();
+  last_sent_source_s_ = -std::numeric_limits<double>::infinity();
   streaming_ = stream_finished_ = false;
   next_stream_s_ = std::numeric_limits<double>::infinity();
   saved_strike_s_ = std::numeric_limits<double>::quiet_NaN();
@@ -68,6 +69,7 @@ void AdaptiveFlightCommit::finish(
   output.commit_reason = reason;
   if (config_.stream_period_s > 0.0) {
     // Keep the estimator and its contact history: the same flight is fitted on.
+    last_sent_source_s_ = saved_.latest_sample()->source_time_s;
     streaming_ = true;
     next_stream_s_ = now_s + config_.stream_period_s;
     return;
@@ -160,7 +162,7 @@ bool AdaptiveFlightCommit::evaluate(
       // Until submission, the latest valid physical prediction owns timing.
       // Unresolved contact assumptions invalidate the saved clock above;
       // source stalls still cannot fabricate a new physical deadline.
-      deadline_s_ = strike.strike_source_time_s - reserve;
+      deadline_s_ = config_.first_valid ? now_s : strike.strike_source_time_s - reserve;
       saved_strike_s_ = strike.strike_source_time_s;
     }
   }
@@ -171,6 +173,7 @@ bool AdaptiveFlightCommit::evaluate(
       return false;
     }
     if (!have_saved_ || now_s < next_stream_s_) return false;
+    if (config_.first_valid && saved_.latest_sample()->source_time_s <= last_sent_source_s_) return false;
     const double stream_age = now_s - saved_.latest_sample()->source_time_s;
     if (!std::isfinite(stream_age) || stream_age < -0.05 || stream_age > config_.max_sample_age_s)
       return false;  // a stalled source sends no revision; the last one stands
@@ -178,6 +181,7 @@ bool AdaptiveFlightCommit::evaluate(
     output.one_shot.commit_source_time_s =
         std::max(output.one_shot.net_cross_source_time_s, now_s);
     output.commit_reason = "stream_revision";
+    last_sent_source_s_ = saved_.latest_sample()->source_time_s;
     next_stream_s_ = now_s + config_.stream_period_s;
     return true;
   }
@@ -188,7 +192,8 @@ bool AdaptiveFlightCommit::evaluate(
     reset();
     return false;
   }
-  finish(now_s, "hit_deadline", output);
+  if (config_.first_valid && saved_strike_s_ - now_s <= config_.stream_floor_s) return false;
+  finish(now_s, config_.first_valid ? "first_valid" : "hit_deadline", output);
   return true;
 }
 

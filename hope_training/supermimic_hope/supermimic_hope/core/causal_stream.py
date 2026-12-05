@@ -1,0 +1,141 @@
+"""Sample actor-visible commands from causal, row-matched native Planner recordings."""
+
+import hashlib
+import json
+
+import numpy as np
+import torch
+
+from .. import a3
+
+DATA = a3.REPO / "research/return_planner/dual_causal"
+# Formerly zero previous-action channels of the two passive head motors in a 110-D frame.
+RADIUS_SLOT, LOCK_SLOT = (65 + i for i in a3.PASSIVE)
+
+
+def contract_sha256():
+    return hashlib.sha256((DATA / "contract.json").read_bytes()).hexdigest()
+
+
+def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02):
+    """Evaluate only the latest arrived packet, on consecutive robot ticks since launch.
+    No terminal ball state, correct side, true clock or final packet is an input.
+    Columns: xyz, requested velocity, estimated strike timestamp, radius, lock sign, visible.
+    """
+    out = np.zeros((ticks, 10), np.float32)
+    arrivals = np.ceil((events[:, 0] + cfg["transport_s"] + cfg["solve_s"]) / dt - 1e-8).astype(int)
+    packet = np.zeros(10)
+    cursor, confident, last_side = 0, 0, 0
+    for tick in range(ticks):
+        now = tick * dt
+        end = np.searchsorted(arrivals, tick, side="right")
+        if end > cursor and not (first_only and packet[9]):
+            event = events[end - 1]
+            y, z, vx, vy, vz = event[6] - cfg["home_y"], event[7] + cfg["table_z"], *event[14:17]
+            side = 1 if y <= cfg["split_y"] else -1
+            clip = int(side < 0)
+            bounds = cfg["position_support"][clip]
+            remaining = event[4] - now
+            box = cfg["velocity_support"][clip]
+            velocity_ok = all(
+                box[2 * k] - 0.30 <= speed <= box[2 * k + 1] + 0.30 for k, speed in enumerate((vx, vy, vz))
+            )
+            if (
+                velocity_ok
+                and remaining > 0
+                and (not packet[9] or packet[6] - now >= cfg["freeze_s"] - 1e-8)
+                and packet[8] in (0, side)
+                and bounds[2] <= y <= bounds[3]
+                and bounds[4] <= z <= bounds[5]
+            ):
+                stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] else event[4]
+                packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, stamp]
+                radius = cfg["radius_m"][np.searchsorted(cfg["lead_upper_s"], stamp - now)]
+                packet[7], packet[9] = radius, 1
+                clear = abs(y - cfg["split_y"]) > radius
+                confident = ((confident if side == last_side else 0) + 1) if clear else 0
+                last_side = side
+        cursor = end
+        if packet[9] and not packet[8]:
+            y = packet[1]
+            family = (2 if y < cfg["step_fh_y"] else 0) if last_side > 0 else (3 if y > cfg["step_bh_y"] else 1)
+            near = abs(y - cfg["split_y"]) <= cfg["boundary_width_m"] and family < 2
+            deadline = cfg["boundary_lock_lead_s"][family] if near else cfg["lock_lead_s"][family]
+            if immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8:
+                packet[8] = last_side
+        out[tick] = packet
+    return out
+
+
+class CausalBank:
+    def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False):
+        if split not in ("train", "heldout") or mode not in ("delayed", "immediate", "late"):
+            raise ValueError("Unknown causal replay split or timing mode")
+        if split == "train" and mode == "late":
+            raise ValueError("Late-packet comparison uses the held-out native archive")
+        name = "heldout_late" if mode == "late" else split
+        cfg = json.loads((DATA / "contract.json").read_text())
+        tables, starts, bank_ids, intercepts, first_sides = [], [], [], [], []
+        raw_rows, contact_offsets, incoming = [], [], []
+        notice_leads, lock_leads = [], []
+        regular, revisions = [[] for _ in range(4)], [[] for _ in range(4)]
+        archives = [name, "train_boundary"] if enrich and split == "train" else [name]
+        for archive in archives:
+            with np.load(DATA / archive / "packets.npz") as z:
+                rows, truth, family = z["rows"], z["truth"], z["family"]
+                offsets, events, incoming_states = z["offsets"], z["packets"], z["incoming"]
+                matched = np.flatnonzero(z["match"])
+            for i in matched:
+                bank_id = int(np.searchsorted(keep, rows[i]))
+                if bank_id == len(keep) or keep[bank_id] != rows[i]:
+                    raise ValueError(f"Causal archive row {rows[i]} outside configured four-stroke bank")
+                flight = events[offsets[i] : offsets[i + 1]]
+                seq = timeline(flight[flight[:, 13] == 1], cfg, first_only, mode != "delayed")
+                strike = int(np.rint(truth[i, 0] / dt))
+                public = np.flatnonzero(seq[: strike + 1, 9])
+                sides = np.where(seq[public, 1] <= cfg["split_y"], 1, -1)
+                reversed_side = len(sides) > 0 and np.any(sides != sides[0])
+                if archive == "train_boundary" and not reversed_side:
+                    continue
+                if archive == name:
+                    regular[family[i]].append(len(tables))
+                if reversed_side:
+                    revisions[family[i]].append(len(tables))
+                index = strike - np.arange(strike_frame + 1)
+                table = seq[np.clip(index, 0, len(seq) - 1)].copy()
+                table[index < 0] = 0.0
+                # Residual to the simulation tick. The public countdown continues past contact.
+                table[:, 6] -= strike * dt
+                locked = np.flatnonzero(seq[: strike + 1, 8])
+                notice_leads.append(truth[i, 0] - public[0] * dt if len(public) else 0.0)
+                lock_leads.append(truth[i, 0] - locked[0] * dt if len(locked) else 0.0)
+                first_sides.append(int(sides[0]) if len(sides) else 0)
+                starts.append(min(strike_frame, strike))
+                tables.append(table)
+                bank_ids.append(bank_id)
+                raw_rows.append(rows[i])
+                contact_offsets.append(truth[i, 0] - strike * dt)
+                incoming.append(incoming_states[i])
+                intercepts.append([cfg["plane_x"], truth[i, 2] - cfg["home_y"], truth[i, 3] + cfg["table_z"]])
+        self.notice_lead = torch.tensor(notice_leads, device=device, dtype=torch.float32)
+        self.lock_lead = torch.tensor(lock_leads, device=device, dtype=torch.float32)
+        self.raw_rows = np.asarray(raw_rows)
+        self.contact_offset = torch.tensor(contact_offsets, device=device, dtype=torch.float32)
+        self.incoming = torch.tensor(np.stack(incoming), device=device, dtype=torch.float32)
+        self.tables = torch.tensor(np.stack(tables), device=device)
+        self.first_side = torch.tensor(first_sides, device=device)
+        self.start = torch.tensor(starts, device=device) * dt
+        self.rows = torch.tensor(bank_ids, device=device)
+        self.intercept = torch.tensor(intercepts, device=device, dtype=torch.float32)
+        self.pools = [torch.tensor(pool, device=device) for pool in regular]
+        self.revisions = [torch.tensor(pool, device=device, dtype=torch.long) for pool in revisions]
+
+    def draw(self, family, u, use_revision):
+        result = torch.zeros_like(family)
+        for f, pool in enumerate(self.pools):
+            normal = pool[(u * len(pool)).long()]
+            revision = self.revisions[f]
+            if len(revision):
+                normal = torch.where(use_revision, revision[(u * len(revision)).long()], normal)
+            result = torch.where(family == f, normal, result)
+        return result

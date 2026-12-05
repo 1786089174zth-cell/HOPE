@@ -1,0 +1,20 @@
+{
+  "eligible": 543395,
+  "reconstructable_candidates": 399756,
+  "sampled": 768,
+  "matched": 724,
+  "unmatched": 44,
+  "seed": 37,
+  "noise_mm": 1.0,
+  "mode": "first-valid",
+  "split": "heldout",
+  "candidates_per_family": 192,
+  "residual_median_m": 0.00170011178192742,
+  "bank_sha256": "980cc50b9e12e2b37340d80f7f5e51b56ea5754f696cf39bef748ffc0333440a",
+  "camera_hz": 300,
+  "physics_hz": 900,
+  "policy_hz": 50,
+  "residual_limit_m": 0.03,
+  "boundary": false,
+  "matched_without_snapshot": 271
+}

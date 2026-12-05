@@ -37,6 +37,7 @@ class AdaptiveFlightCommit {
   double deadline_s_ = std::numeric_limits<double>::infinity();
   double last_evaluation_s_ = -std::numeric_limits<double>::infinity();
   double last_pushed_s_ = -std::numeric_limits<double>::infinity();
+  double last_sent_source_s_ = -std::numeric_limits<double>::infinity();
   bool streaming_ = false;
   bool stream_finished_ = false;
   double next_stream_s_ = std::numeric_limits<double>::infinity();
