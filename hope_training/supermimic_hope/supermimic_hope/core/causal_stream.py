@@ -13,8 +13,8 @@ DATA = a3.REPO / "research/return_planner/dual_causal"
 RADIUS_SLOT, LOCK_SLOT = (65 + i for i in a3.PASSIVE)
 
 
-def contract_sha256():
-    return hashlib.sha256((DATA / "contract.json").read_bytes()).hexdigest()
+def contract_sha256(data=DATA):
+    return hashlib.sha256((data / "contract.json").read_bytes()).hexdigest()
 
 
 def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02):
@@ -22,9 +22,10 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02)
     No terminal ball state, correct side, true clock or final packet is an input.
     Columns: xyz, requested velocity, estimated strike timestamp, radius, lock sign, visible.
     """
-    out = np.zeros((ticks, 10), np.float32)
+    six = "style_cuts" in cfg
+    out = np.zeros((ticks, 11 if six else 10), np.float32)
     arrivals = np.ceil((events[:, 0] + cfg["transport_s"] + cfg["solve_s"]) / dt - 1e-8).astype(int)
-    packet = np.zeros(10)
+    packet = np.zeros(out.shape[1])
     cursor, confident, last_side = 0, 0, 0
     for tick in range(ticks):
         now = tick * dt
@@ -61,30 +62,41 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02)
             family = (2 if y < cfg["step_fh_y"] else 0) if last_side > 0 else (3 if y > cfg["step_bh_y"] else 1)
             near = abs(y - cfg["split_y"]) <= cfg["boundary_width_m"] and family < 2
             deadline = cfg["boundary_lock_lead_s"][family] if near else cfg["lock_lead_s"][family]
+            if six:
+                style = cfg["style_lanes"][np.searchsorted(cfg["style_cuts"], y)]
+                deadline = cfg["style_lock_lead_s"][style]
             if immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8:
                 packet[8] = last_side
+                if six:
+                    packet[10] = style + 1
         out[tick] = packet
     return out
 
 
 class CausalBank:
-    def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False):
+    def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None):
         if split not in ("train", "heldout") or mode not in ("delayed", "immediate", "late"):
             raise ValueError("Unknown causal replay split or timing mode")
         if split == "train" and mode == "late":
             raise ValueError("Late-packet comparison uses the held-out native archive")
         name = "heldout_late" if mode == "late" else split
-        cfg = json.loads((DATA / "contract.json").read_text())
+        from . import mixed_six
+        mixed = mixed_offset is not None
+        cfg = json.loads(((mixed_six.ASSETS if mixed else DATA) / "contract.json").read_text())
         tables, starts, bank_ids, intercepts, first_sides = [], [], [], [], []
         raw_rows, contact_offsets, incoming = [], [], []
         notice_leads, lock_leads = [], []
-        regular, revisions = [[] for _ in range(4)], [[] for _ in range(4)]
+        count = len(mixed_six.NAMES) if mixed else 4
+        regular, revisions = [[] for _ in range(count)], [[] for _ in range(count)]
         archives = [name, "train_boundary"] if enrich and split == "train" else [name]
         for archive in archives:
             with np.load(DATA / archive / "packets.npz") as z:
                 rows, truth, family = z["rows"], z["truth"], z["family"]
                 offsets, events, incoming_states = z["offsets"], z["packets"], z["incoming"]
                 matched = np.flatnonzero(z["match"])
+                if mixed:
+                    rows = rows.astype(np.int64) + mixed_offset
+                    family = mixed_six.styles(truth[:,2] - cfg["home_y"])
             for i in matched:
                 bank_id = int(np.searchsorted(keep, rows[i]))
                 if bank_id == len(keep) or keep[bank_id] != rows[i]:

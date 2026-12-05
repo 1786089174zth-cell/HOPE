@@ -44,7 +44,7 @@ def run(args):
         ("first_only", "delayed", True),
     ):
         modes[mode] = CausalBank(
-            "heldout", variant, first, task.raw_bank_rows, cfg.device, task.dt, STRIKE_FRAME
+            "heldout", variant, first, task.raw_bank_rows, cfg.device, task.dt, STRIKE_FRAME, mixed_offset=task.mixed_offset
         )
         np.testing.assert_array_equal(base.raw_rows, modes[mode].raw_rows)
     rng = np.random.default_rng(args.seed)

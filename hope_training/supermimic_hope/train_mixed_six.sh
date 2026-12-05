@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+for arg in "$@"; do
+  case "$arg" in
+    resume=*|actor_architecture=*|frames=*|task.assets=*|task.planner_replay_split=*)
+      echo "The six-stroke recipe uses fresh weights and the training split: $arg" >&2
+      exit 2 ;;
+  esac
+done
+source ../../docs/worklog/evidence/supermimic-4090-a050-s17-35866/code/recipe.sh
+exec "${SUPERMIMIC_PYTHON:-python3}" -u train.py "${supermimic_args[@]}" \
+  run_name=mixed_six_ft48_s17 max_iterations=35866 actor_architecture=dual_body_mlp_causal_v2 \
+  task.assets=assets/mixed_six_ft48 task.causal_stream_probability=0.4 task.planner_replay_split=train \
+  'task.minimum_lead=[0.5,0.6,0.86,0.64,0.86,0.74]' 'task.complete_lead=[0.58,0.72,0.86,0.96,0.86,0.74]' \
+  'task.short_notice_probability=[0,0,0,0,0,0]' task.target_jitter_pos=0 task.target_jitter_vel=0 \
+  task.edge_probability=0 task.plane_shift=0 task.low_probability=0 task.low_on_plane=0 \
+  task.target_bias=0 "$@"

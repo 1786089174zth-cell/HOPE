@@ -73,6 +73,15 @@ def main(argv=None):
         cfg.task.planner_replay_split = "heldout"
         cfg.task.planner_first_packet_only = bool(int(opts.get("first_packet_only", "0")))
     if cfg.task.causal_stream_probability:
+        if cfg.task.assets.endswith("/mixed_six_ft48"):
+            suites = {"ft48": 0., "stream": 1., "mixed": cfg.task.causal_stream_probability}
+            suite = opts.get("suite", "ft48")
+            if suite not in suites:
+                raise ValueError("Six-stroke evaluation suite must be ft48, stream or mixed")
+            # Task construction loads both disjoint banks; the sampling fraction can then select FT48 only.
+            eval_fraction = suites[suite]
+        else:
+            eval_fraction = 1.
         cfg.task.causal_stream_probability = 1.
         cfg.task.causal_lock_mode = opts.get("causal_mode", cfg.task.causal_lock_mode)
     cfg.device = opts.get("device", cfg.device)
@@ -83,7 +92,7 @@ def main(argv=None):
     # Late announcements are off unless asked for, so numbers stay comparable with earlier
     # evaluations; ``short_notice=1`` announces every backhand and step question 0.46 s..T ahead.
     short = float(opts.get("short_notice", 0.0))
-    cfg.task.short_notice_probability = (0.0, short, short, short)
+    cfg.task.short_notice_probability = (0.0,) + (short,) * (len(cfg.task.minimum_lead)-1)
     low = float(opts.get("low_ball", 0.0))  # share of questions from the low-ball rows (Gate3 is all low)
     cfg.task.low_probability = low
     jitter = float(opts.get("jitter", 0.0))  # 1 = the training target jitter (wider ball paths)
@@ -112,6 +121,13 @@ def main(argv=None):
     steps = int(opts.get("steps", 3000))
     trainer = Trainer(cfg)
     trainer.load(path)
+    if cfg.task.assets == "assets/mixed_six_ft48":
+        cfg.task.causal_stream_probability = eval_fraction
+        trainer.task.reset(torch.arange(cfg.num_envs, device=cfg.device))
+        trainer.a_prev.zero_()
+        trainer.q_prev.copy_(trainer.task.q0)
+        frame = trainer.task.frame(trainer.sim.state(), trainer.a_prev, trainer.task.tape(), noise=False)
+        trainer.history = frame[:,None].repeat(1,cfg.frames,1)
     # Score the averaged actor (what export.py ships) unless ``ema=0`` asks for the raw iterate.
     ema = opts.get("ema", "1") != "0" and "actor_ema" in payload
     if ema:
@@ -137,6 +153,9 @@ def main(argv=None):
     if cfg.task.causal_stream_probability:
         result["causal_lock_mode"] = cfg.task.causal_lock_mode
         name = name[:-5] + "_" + cfg.task.causal_lock_mode + ".json"
+    if cfg.task.assets == "assets/mixed_six_ft48":
+        result.update(question_suite=suite, planner_replay_split="heldout")
+        name = name[:-5] + "_" + suite + ".json"
     out = Path(opts["out"]) if "out" in opts else path.with_name(name)
     out.write_text(json.dumps(result, indent=2))
     for k, v in result.items():

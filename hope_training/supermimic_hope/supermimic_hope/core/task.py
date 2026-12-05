@@ -442,6 +442,7 @@ class TaskCfg:
     # FT48 field revision sequences. The nominal task and reward retain the sampled ball.
     causal_stream_probability: float = 0.0
     causal_lock_mode: str = "delayed"
+    motion_manifest_sha256: str = ""
     causal_contract_sha256: str = ""
     causal_return_weight: float = 3.0
     causal_revision_share: float = 0.15
@@ -807,13 +808,25 @@ class FourStrokeTask:
         offset = (torch.rand(N, NJ, generator=self.gen, **f32) * 2 - 1) * cfg.joint_offset
         self.q0 = self.default_q[None] + offset  # per-env action zero and joint_pos observation origin
         # --- clips -> reference states ----------------------------------------------------
+        from . import mixed_six
         assets = WBT / cfg.assets
+        self.mixed_six = assets.resolve() == mixed_six.ASSETS
+        self.family_names = mixed_six.NAMES if self.mixed_six else FAMILIES
+        self.family_count = len(self.family_names)
+        if self.mixed_six and (not cfg.causal_stream_probability or cfg.window_adapter or cfg.extra_probability):
+            raise ValueError("The mixed six-stroke recipe uses FT48 source rows and native Planner replay")
+        if any(len(x) != self.family_count for x in (cfg.minimum_lead,cfg.complete_lead,cfg.short_notice_probability)):
+            raise ValueError("Need preparation and notice settings for each stroke")
         manifest = json.loads((assets / "manifest.json").read_text())
         if list(manifest["joint_order"]) != list(a3.JOINTS) or int(manifest["strike_frame"]) != STRIKE_FRAME:
             raise ValueError("clip manifest does not match the A3 joint order / strike frame")
         clips = []
-        for name in FAMILIES:
-            z = np.load(assets / f"{name}.npz")
+        for name in self.family_names:
+            directory = mixed_six.BASE if self.mixed_six and name in FAMILIES else assets
+            clip_file = directory / f"{name}.npz"
+            if self.mixed_six and mixed_six.sha(clip_file) != manifest["strokes"][name]:
+                raise ValueError(f"Wrong six-stroke motion file: {name}")
+            z = np.load(clip_file)
             if z["joint_pos"].shape != (LAST_FRAME + 1, NJ):
                 raise ValueError(f"unexpected clip shape in {name}")
             quat = torch.tensor(z["body_quat_w"][:, 0])
@@ -829,36 +842,49 @@ class FourStrokeTask:
         self.short_p = torch.tensor(cfg.short_notice_probability, **f32)
         self.short_any = bool(self.short_p.max() > 0)
         # --- question bank ----------------------------------------------------------------
-        bank = np.load(assets / "physical_tuple_bank.npz")
-        adapter = np.load(assets / "reference_adapter.npz")
-        keep = np.flatnonzero(adapter["qualified"])
-        family = adapter["family"][keep].astype(np.int64)
-        pos = bank["target_position_offset"][keep]
-        lead = np.ceil(np.minimum(bank["time_to_strike"][keep], 1.2 - 1e-5) / self.dt) * self.dt
-        ok = lead + 1e-6 >= np.asarray(cfg.minimum_lead)[family]
-        # Rows on the other side of the forehand | backhand split than their stroke are not asked: with
-        # ``side_consistent`` they would be moved to the split, away from the target their reference was solved
-        # for (none at the bank's own split, -0.275; a fifth of the stand forehands when it is moved to -0.34).
-        right, split, left = cfg.side_bounds
-        ok &= ~((family == 0) & (pos[:, 1] > split)) & ~((family == 1) & (pos[:, 1] < split))
-        # ... and the same at the stand | step boundaries when those are moved (step forehand | -0.58 | stand
-        # ... | +0.10 | step backhand in the bank; -0.68 and +0.44 with the step strokes of the extra bank).
-        ok &= ~((family == 0) & (pos[:, 1] < right)) & ~((family == 2) & (pos[:, 1] > right))
-        ok &= ~((family == 1) & (pos[:, 1] > left)) & ~((family == 3) & (pos[:, 1] < left))
-        if cfg.causal_stream_probability and cfg.planner_replay_split == "train":
-            # Action-only questions must respect the same physical parent split.
-            parent = bank["physics_parent_row"][keep]
-            ok &= (parent < 0) | ((parent * 2654435761 % 4294967296) % 5 != 0)
-        keep, family, pos, lead = keep[ok], family[ok], pos[ok], lead[ok]
+        self.mixed_offset = None
+        if self.mixed_six:
+            bank, adapter, raw, teacher, self.professor_count, self.mixed_offset = mixed_six.load_bank(cfg.planner_replay_split)
+            keep = np.arange(len(raw))
+            family = adapter["family"]
+            pos, lead = bank["target_position_offset"], bank["time_to_strike"]
+            self.has_teacher = torch.tensor(teacher, device=dev)
+            self.motion_sha256 = mixed_six.sha(assets / "manifest.json")
+            if cfg.motion_manifest_sha256 and cfg.motion_manifest_sha256 != self.motion_sha256:
+                raise ValueError("Six-stroke motion set differs from checkpoint")
+            cfg.motion_manifest_sha256 = self.motion_sha256
+        else:
+            bank = np.load(assets / "physical_tuple_bank.npz")
+            adapter = np.load(assets / "reference_adapter.npz")
+            keep = np.flatnonzero(adapter["qualified"])
+            family = adapter["family"][keep].astype(np.int64)
+            pos = bank["target_position_offset"][keep]
+            lead = np.ceil(np.minimum(bank["time_to_strike"][keep], 1.2 - 1e-5) / self.dt) * self.dt
+            ok = lead + 1e-6 >= np.asarray(cfg.minimum_lead)[family]
+            # Rows on the other side of the forehand | backhand split than their stroke are not asked: with
+            # ``side_consistent`` they would be moved to the split, away from the target their reference was solved
+            # for (none at the bank's own split, -0.275; a fifth of the stand forehands when it is moved to -0.34).
+            right, split, left = cfg.side_bounds
+            ok &= ~((family == 0) & (pos[:, 1] > split)) & ~((family == 1) & (pos[:, 1] < split))
+            # ... and the same at the stand | step boundaries when those are moved (step forehand | -0.58 | stand
+            # ... | +0.10 | step backhand in the bank; -0.68 and +0.44 with the step strokes of the extra bank).
+            ok &= ~((family == 0) & (pos[:, 1] < right)) & ~((family == 2) & (pos[:, 1] > right))
+            ok &= ~((family == 1) & (pos[:, 1] > left)) & ~((family == 3) & (pos[:, 1] < left))
+            if cfg.causal_stream_probability and cfg.planner_replay_split == "train":
+                # Action-only questions must respect the same physical parent split.
+                parent = bank["physics_parent_row"][keep]
+                ok &= (parent < 0) | ((parent * 2654435761 % 4294967296) % 5 != 0)
+            keep, family, pos, lead = keep[ok], family[ok], pos[ok], lead[ok]
         if cfg.causal_stream_probability:
             from .causal_stream import CausalBank, contract_sha256
-            digest = contract_sha256()
+            digest = contract_sha256(assets) if self.mixed_six else contract_sha256()
             if cfg.causal_contract_sha256 and cfg.causal_contract_sha256 != digest:
                 raise ValueError("Causal schedule differs from checkpoint calibration")
             cfg.causal_contract_sha256 = digest
-            self.raw_bank_rows = keep
+            self.raw_bank_rows = raw if self.mixed_six else keep
             self.causal = CausalBank(cfg.planner_replay_split, cfg.causal_lock_mode,
-                                     cfg.planner_first_packet_only, keep, dev, self.dt, STRIKE_FRAME,
+                                     cfg.planner_first_packet_only, self.raw_bank_rows, dev, self.dt, STRIKE_FRAME,
+                                     mixed_offset=self.mixed_offset,
                                      enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0)
             self.causal_id = torch.zeros(N, dtype=torch.long, device=dev)
             self.causal_active = torch.zeros(N, dtype=torch.bool, device=dev)
@@ -896,11 +922,26 @@ class FourStrokeTask:
         low = pos[:, 2] <= cfg.low_z_max
         high = pos[:, 2] >= cfg.high_z_min
         self.pools, self.planes, self.lows, self.highs, self.edges = [], [], [], [], []
-        for f in range(4):
+        if self.mixed_six:
+            self.teacher_pools = []
+            self.bin_pools = []
+        for f in range(self.family_count):
             rows, slab = np.flatnonzero(family == f), np.flatnonzero((family == f) & plane)
             floor, top = np.flatnonzero((family == f) & low), np.flatnonzero((family == f) & high)
+            if self.mixed_six:
+                rows = rows[rows < self.professor_count]
+                taught = rows[teacher[rows]]
+                self.teacher_pools.append(torch.tensor(taught,device=dev))
+                # Cycle populated 10 cm x 16 cm cells uniformly, then choose a physical ball.
+                yz = np.floor((pos[rows,1:] - [-1.,.8]) / [.1,.16]).astype(int)
+                _, group = np.unique(yz, axis=0, return_inverse=True)
+                order = np.argsort(group,kind="stable")
+                counts = np.bincount(group)
+                self.bin_pools.append(tuple(torch.tensor(v,device=dev) for v in
+                        (rows[order], np.cumsum(counts)-counts, counts)))
+                continue
             if len(rows) < 64:
-                raise ValueError(f"question pool of {FAMILIES[f]} is too small")
+                raise ValueError(f"question pool of {self.family_names[f]} is too small")
             # a sub-pool that the moved boundaries (side_bounds) leave nearly empty falls back to the stroke's rows
             self.pools.append(torch.tensor(rows, device=dev))
             self.planes.append(torch.tensor(slab if len(slab) >= 64 else rows, device=dev))
@@ -1068,10 +1109,13 @@ class FourStrokeTask:
         self._mocap_noise = torch.tensor(cfg.mocap_noise, **f32)
         self._mocap_rpy_noise = torch.tensor(cfg.mocap_rpy_noise, **f32)
         # --- metrics ----------------------------------------------------------------------
-        self._m = dict(strikes=z(4), pos=z(4), comp=z(4), vb=z(4), pos_err=z(4), vel_err=z(4), normal_err=z(4),
-                       short_strikes=z(4), short_comp=z(4), rush_strikes=z(4), rush_comp=z(4), table=z(4),
-                       return_err=z(4), return_ok=z(4), landing_err=z(4), landing_ok=z(4), face_rate=z(4),
+        self._m = dict(strikes=z(self.family_count), pos=z(self.family_count), comp=z(self.family_count), vb=z(self.family_count), pos_err=z(self.family_count), vel_err=z(self.family_count), normal_err=z(self.family_count),
+                       short_strikes=z(self.family_count), short_comp=z(self.family_count), rush_strikes=z(self.family_count), rush_comp=z(self.family_count), table=z(self.family_count),
+                       return_err=z(self.family_count), return_ok=z(self.family_count), landing_err=z(self.family_count), landing_ok=z(self.family_count), face_rate=z(self.family_count),
                        falls=z(1), resets=z(1), torque=z(1), torque_stroke=z(1), stroke_ticks=z(1), beyond=z(1), terms={})
+        if self.mixed_six:
+            self.ball_outcomes = z(N, 3, dtype=torch.bool)  # contact, legal return, already counted
+            self._m["mixed_outcomes"] = z(3, 3)
         if cfg.retime_probability > 0:  # per (earlier, unmoved, later): strikes, hits, racket along the velocity, landing, position
             self._m["retime"] = z(5, 3)
         if self.causal is not None:
@@ -1099,10 +1143,42 @@ class FourStrokeTask:
         return torch.randint(int(lo), int(hi) + 1, (n,), generator=self.gen, device=self.device)
 
     # ------------------------------------------------------------------ questions and clock
+    def _new_mixed_question(self, ids):
+        """Draw unchanged FT48 commands or observed native flights; pose adapters are optional."""
+        n = len(ids)
+        family = self._randint(0, self.family_count - 1, n)
+        cell_draw, ball_draw = self._rand(n), self._rand(n)
+        prefer_teacher = (self._rand(n) < .25) & (self.cfg.planner_replay_split == "train")
+        row = torch.zeros_like(family)
+        for f, (ordered, starts, counts) in enumerate(self.bin_pools):
+            cell = (cell_draw * len(starts)).long()
+            pick = ordered[starts[cell] + (ball_draw * counts[cell]).long()]
+            teachers = self.teacher_pools[f]
+            if len(teachers):
+                pick = torch.where(prefer_teacher, teachers[(ball_draw * len(teachers)).long()], pick)
+            row = torch.where(family == f, pick, row)
+        revised = (self._rand(n) < self.cfg.causal_revision_share) & (self.cfg.planner_replay_split == "train")
+        trace = self.causal.draw(family, self._rand(n), revised)
+        stream = self._rand(n) < self.cfg.causal_stream_probability
+        row = torch.where(stream, self.causal.rows[trace], row)
+        lead = torch.where(stream, self.causal.start[trace], self.q_lead[row])
+        notice = torch.where(stream, self.causal.notice_lead[trace], self.q_lead[row])
+        self.causal_id[ids], self.causal_active[ids] = trace, stream
+        self.family[ids], self.row[ids], self.notice[ids] = family, row, lead
+        self.short[ids] = (notice >= self.cfg.short_notice_min_s) & (notice < self.T[family])
+        self.rush[ids] = (notice > 0) & (notice < self.cfg.short_notice_min_s)
+        self.k[ids] = STRIKE_FRAME - torch.round(lead / self.dt).long()
+        self.wait[ids] = -1
+        self._stroke_table[ids] = 0.
+        self.ball_outcomes[ids] = False
+
     def _new_question(self, ids):
         """Draw a bank row for ``ids`` and start its clock at the announcement frame."""
+        if self.mixed_six:
+            self._new_mixed_question(ids)
+            return
         cfg, n = self.cfg, len(ids)
-        family = self._randint(0, 3, n)
+        family = self._randint(0, self.family_count - 1, n)
         row = torch.zeros(n, dtype=torch.long, device=self.device)
         use_plane = self._rand(n) < cfg.plane_probability
         u = self._rand(n)
@@ -1119,7 +1195,7 @@ class FourStrokeTask:
                 outer = family == 0  # stand forehand moves left over the split, stand backhand right
             reach = torch.where(use_edge, self._rand(n) * cfg.edge_overreach * torch.where(outer, 1.0, -1.0), reach)
             special = special | use_edge
-        for f in range(4):
+        for f in range(self.family_count):
             mask = family == f
             for pool, pick in ((self.planes[f], mask & use_plane & ~special), (self.pools[f], mask & ~use_plane & ~special),
                                (self.lows[f], mask & use_low), (self.highs[f], mask & use_high)):
@@ -1345,7 +1421,10 @@ class FourStrokeTask:
         ref[:, 7:13] *= rate[:, None]
         ref[:, 13 + NJ:] *= rate[:, None]
         tts = torch.where(startup, torch.full_like(r, IDLE_TTS), true)
-        a, b, da, db = _envelope(-torch.where(startup, tts, r), T)
+        adapter_t = T
+        if getattr(self, "mixed_six", False):
+            adapter_t = torch.where(f == 1, .60, .50)
+        a, b, da, db = _envelope(-torch.where(startup, tts, r), adapter_t)
         row = self.row
         arm_q = 13 + self.arm
         arm_qd = 13 + NJ + self.arm
@@ -1371,7 +1450,10 @@ class FourStrokeTask:
             # The same reference is used by reset, tracking, termination and imagined rollouts.
             # A privileged final-hand clip would otherwise disclose the answer via RSI as well.
             true_side = torch.where(self.family % 2 == 0, 1., -1.)
-            neutral = self.causal_active & (public[:,8] != true_side)
+            same = public[:,8] == true_side
+            if self.mixed_six:
+                same = public[:,10] == self.family + 1
+            neutral = self.causal_active & ~same
             ref = torch.where(neutral[:,None], self.hold_ref[None], ref)
         ref = torch.where(in_hold[:, None], self.hold_ref[None], ref)
         return ref, tts, in_hold, startup
@@ -1627,6 +1709,15 @@ class FourStrokeTask:
                     forecast_radius=torch.where(active & visible, public[:,7], 0.),
                     hand_locked=torch.where(active, locked, ~startup).float(),
                     idle=torch.where(active, ~visible, startup).float())
+                if self.mixed_six:
+                    style = torch.where(active, public[:,10], self.family + 1)
+                    correct = (~active | (style == self.family + 1)) & ~startup
+                    self._tape.update(
+                        hand_locked=torch.where(visible | ~active, style, 0.) * (~startup).float(),
+                        stroke_reference=(correct & self.has_teacher[row]).float(),
+                        goal_visible=torch.where(active, locked, ~startup).float(),
+                        physical_question=torch.ones_like(tts),
+                    )
             if self.timing_aim is not None:
                 self._tape["timing_aim"] = self.timing_aim[row]
         return self._tape
@@ -1813,7 +1904,7 @@ class FourStrokeTask:
         tts = tape["tts"]
         gate = ((tts.abs() <= cfg.strike_window_s + 1e-6) & (tape["in_hold"] < 0.5)).float()
         if "stroke_reference" in tape:
-            gate = gate * tape["stroke_reference"]
+            gate = gate * tape.get("goal_visible", tape["stroke_reference"])
         rpos, rvel, rnormal = self.racket(bodies, tape["sign"])
         tvel = tape["tvel"]
         path = tape["tpos"] - tvel * tts[:, None]
@@ -1899,13 +1990,13 @@ class FourStrokeTask:
         face_rate = torch.cross(bodies[2][:, self.wrist], rnormal, dim=-1).norm(dim=-1)  # rad/s: how fast the face direction turns
         if cfg.racket_steady > 0:
             near = ((tts.abs() <= cfg.racket_steady_window_s + 1e-6) & (tape["in_hold"] < 0.5)).float()
-            share = torch.where(tape["family"] >= 2, cfg.racket_steady_step, 1.0)
+            share = torch.where((tape["family"] == 3) if self.mixed_six else (tape["family"] >= 2), cfg.racket_steady_step, 1.0)
             terms["racket_steady"] = cfg.racket_steady * share * near * torch.exp(-face_rate.square() / cfg.racket_steady_std ** 2)
         depth = self.table_depth(bodies, cfg.table_clearance, soft=True, edge=edge)
         terms["table_keepout"] = cfg.table_keepout * (1 - torch.exp(-depth.square().sum(-1) / cfg.table_keepout_std ** 2))
         if s_prev is not None and q_exec is not None:
             demand = self.torque_demand(s_prev, q_exec)
-            terms["torque_limit"] = cfg.torque_limit * torch.where(tape["family"] >= 2, cfg.torque_limit_step, 1.0) * (
+            terms["torque_limit"] = cfg.torque_limit * torch.where((tape["family"] == 3) if self.mixed_six else (tape["family"] >= 2), cfg.torque_limit_step, 1.0) * (
                 demand - cfg.torque_limit_margin).clamp_min(0.0).square().sum(-1)
         else:
             demand = torch.zeros_like(q)
@@ -1917,11 +2008,12 @@ class FourStrokeTask:
                                                torch.clamp_min).abs() * self.keepout
             beyond = torch.maximum(beyond, projected)
         terms["range_keepout"] = cfg.range_keepout * (1 - torch.exp(-beyond.square().sum(-1) / cfg.range_keepout_std ** 2))
-        if "causal_flight" in tape and s_prev is not None and cfg.causal_return_weight:
+        hit = legal = None
+        if "causal_flight" in tape and s_prev is not None and (cfg.causal_return_weight or self.mixed_six):
             previous = self.racket(self.kin(s_prev),tape["sign"])
-            _, _, quality = contacted_return(tape["tpos"],tape["vin"],tape["spin"],tts,previous,
+            hit, legal, quality = contacted_return(tape["tpos"],tape["vin"],tape["spin"],tts,previous,
                                              (rpos,rvel,rnormal), self.dt)
-            terms["causal_return"] = cfg.causal_return_weight * tape["causal_flight"] * (1-tape["in_hold"]) * quality
+            terms["causal_return"] = cfg.causal_return_weight * tape.get("physical_question",tape["causal_flight"]) * (1-tape["in_hold"]) * quality
         total = self.dt * sum(terms.values())
         if body_joints is not None:
             if detail:
@@ -1944,6 +2036,9 @@ class FourStrokeTask:
                     return_err=out_err.sqrt(), landing_err=land_err.sqrt(), face_rate=face_rate,
                     torque_ratio=demand.amax(-1),
                     range_excess=(((self.hard_lo - q).clamp_min(0) + (q - self.hard_hi).clamp_min(0)) * self.active).amax(-1))
+        if self.mixed_six and hit is not None:
+            info["physical_hit"] = hit & ~tape["in_hold"].bool()
+            info["physical_legal"] = legal & ~tape["in_hold"].bool()
         return total, info
 
     def torque_demand(self, s, q_exec):
@@ -1965,7 +2060,7 @@ class FourStrokeTask:
         p, quat = s[:, 0:3], s[:, 3:7]
         R = quat_to_matrix(quat)
         to_body = lambda v: (R.transpose(-1, -2) @ v[..., None])[..., 0]  # noqa: E731
-        family = torch.nn.functional.one_hot(tape["family"].long(), 4).float()
+        family = torch.nn.functional.one_hot(tape["family"].long(), self.family_count).float()
         return torch.cat((
             represent(s), ref[:, 13:13 + NJ] - s[:, 13:13 + NJ], ref[:, 13 + NJ:], a_prev,
             to_body(ref[:, 0:3] - p), -quat_to_matrix(ref[:, 3:7])[:, 2, :],
@@ -1982,7 +2077,18 @@ class FourStrokeTask:
         """Accumulate strike statistics at the exact strike tick (clock at frame 60)."""
         m = self._m
         strike = (self.k == STRIKE_FRAME) & (self.hold == 0) & ~terminated
-        fam = torch.nn.functional.one_hot(self.family, 4).float() * strike[:, None].float()
+        if self.mixed_six:
+            self.ball_outcomes[:,0] |= info["physical_hit"]
+            self.ball_outcomes[:,1] |= info["physical_legal"]
+            done = ~self.ball_outcomes[:,2] & ((self.k >= STRIKE_FRAME + 6) | terminated | truncated)
+            lateral = self.q_pos[self.row,1]
+            edge = (lateral < -.8) | (lateral >= .5)
+            group = torch.where(self.causal_active, 2, edge.long())
+            members = torch.nn.functional.one_hot(group, 3).float() * done[:,None]
+            outcomes = torch.cat((torch.ones_like(done[:,None]), self.ball_outcomes[:,:2]),1)
+            m["mixed_outcomes"] += members.T @ outcomes.float()
+            self.ball_outcomes[:,2] |= done
+        fam = torch.nn.functional.one_hot(self.family, self.family_count).float() * strike[:, None].float()
         pos, vel = info["racket_pos_err"], info["racket_vel_err"]
         normal = torch.rad2deg(torch.acos(info["racket_cos"].clamp(-1, 1)))
         m["strikes"] += fam.sum(0)
@@ -2061,7 +2167,7 @@ class FourStrokeTask:
         out["task/short_notice_hit_rate"] = m["short_comp"].sum() / m["short_strikes"].sum().clamp_min(1)
         out["task/rush_strikes"] = m["rush_strikes"].sum()
         out["task/rush_hit_rate"] = m["rush_comp"].sum() / m["rush_strikes"].sum().clamp_min(1)
-        for f, name in enumerate(FAMILIES):
+        for f, name in enumerate(self.family_names):
             out[f"{name}/hit_rate"] = m["comp"][f] / n[f]
             out[f"{name}/strike_pos_err_m"] = m["pos_err"][f] / n[f]
             out[f"{name}/return_err_mps"] = m["return_err"][f] / n[f]
@@ -2070,6 +2176,11 @@ class FourStrokeTask:
             out[f"{name}/short_notice_strikes"] = m["short_strikes"][f].clone()
             out[f"{name}/short_notice_hit_rate"] = m["short_comp"][f] / m["short_strikes"][f].clamp_min(1)
             out[f"{name}/rush_hit_rate"] = m["rush_comp"][f] / m["rush_strikes"][f].clamp_min(1)
+        if self.mixed_six:
+            for group, counts in zip(("ft48_interior","ft48_edge","native_stream"), m["mixed_outcomes"].clone()):
+                for metric, value in zip(("attempts","contacts","legal_returns"), counts):
+                    out[f"{group}/{metric}"] = value
+            m["mixed_outcomes"].zero_()
         if "causal_counts" in m:
             attempts, seen, wrong, corrected, locked, missed, first_sum, lock_sum = m["causal_counts"].clone()
             out.update({"planner/completed_strikes": attempts, "planner/received": seen,

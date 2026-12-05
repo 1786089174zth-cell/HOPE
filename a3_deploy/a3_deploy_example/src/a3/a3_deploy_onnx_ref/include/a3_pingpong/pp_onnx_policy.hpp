@@ -89,7 +89,8 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    causal_stream_ = architecture == "dual_body_mlp_causal_v2";
+    mixed_six_ = architecture == "dual_body_mlp_causal_six_v1";
+    causal_stream_ = mixed_six_ || architecture == "dual_body_mlp_causal_v2";
     if (causal_stream_) {
       causal_radius_ = ToVec(LookupMeta(md, alloc, "causal_radius_m"));
       causal_bins_ = ToVec(LookupMeta(md, alloc, "causal_lead_upper_s"));
@@ -98,6 +99,19 @@ class PpOnnxPolicy {
       causal_near_lead_ = ToVec(LookupMeta(md, alloc, "causal_boundary_lock_lead_s"));
       causal_near_width_ = std::stod(LookupMeta(md, alloc, "causal_boundary_width_m"));
       causal_clear_ = std::stoi(LookupMeta(md, alloc, "causal_clear_packets"));
+      if (mixed_six_) {
+        style_cuts_ = ToVec(LookupMeta(md, alloc, "causal_style_cuts"));
+        style_lanes_ = ToVec(LookupMeta(md, alloc, "causal_style_lanes"));
+        style_leads_ = ToVec(LookupMeta(md, alloc, "causal_style_lock_lead_s"));
+        if (style_cuts_.size()!=5 || style_lanes_.size()!=6 || style_leads_.size()!=6 ||
+            !style_cuts_.allFinite() || !style_leads_.allFinite() || style_leads_.minCoeff()<=0 ||
+            !style_lanes_.allFinite() || causal_bounds_.size()!=3 || style_cuts_[2]!=causal_bounds_[1] ||
+            !std::is_sorted(style_cuts_.data(), style_cuts_.data()+5))
+          throw std::runtime_error("Invalid six-stroke selection contract");
+        const std::array<int,6> ids = {4,2,0,1,5,3};
+        for (int i=0;i<6;++i)
+          if (style_lanes_[i]!=ids[i]) throw std::runtime_error("Unknown six-stroke action layout");
+      }
       if (!dual_planner_stream_ || causal_radius_.size() != 5 || causal_bins_.size() != 4 ||
           causal_lock_lead_.size() != 4 || causal_bounds_.size() != 3 || causal_clear_ < 1 ||
           !causal_near_lead_.allFinite() || causal_near_lead_.size() != 2 || causal_near_lead_.minCoeff() <= 0 ||
@@ -1865,7 +1879,8 @@ class PpOnnxPolicy {
           has_hp_station_y_step_range_ || !hp_mix_s.empty() || !has_hp_base_range_ ||
           std::any_of(hp_base_range_.begin(), hp_base_range_.end(),
                       [](double x) { return !std::isfinite(x) || x != 0.; }) ||
-          LookupMetaOptional(md, alloc, "hitter_pure_target_sample_contract") != "four_clip_ball_clock_v1" ||
+          LookupMetaOptional(md, alloc, "hitter_pure_target_sample_contract") !=
+              (mixed_six_ ? "six_stroke_ft48_ball_clock_v1" : "four_clip_ball_clock_v1") ||
           LookupMetaOptional(md, alloc, "hitter_pure_recovery_target_contract") != "fixed_session_anchor_v1" ||
           LookupMetaOptional(md, alloc, "hitter_pingpong_deploy_delay_contract") != "direct_no_added_delay_v1" ||
           LookupMetaOptional(md, alloc, "hitter_pure_passive_head") != "head_yaw_joint,head_pitch_joint" ||
@@ -3455,7 +3470,14 @@ class PpOnnxPolicy {
   }
   double causal_split() const { return causal_bounds_[1]; }
   int causal_clear_packets() const { return causal_clear_; }
+  bool mixed_six() const { return mixed_six_; }
+  int stroke_code(double y) const {
+    if (!mixed_six_) return 1;
+    const auto lane = std::lower_bound(style_cuts_.data(), style_cuts_.data()+5, y) - style_cuts_.data();
+    return 1 + static_cast<int>(style_lanes_[lane]);
+  }
   double causal_lock_lead(double y) const {
+    if (mixed_six_) return style_leads_[stroke_code(y)-1];
     const int family = y <= causal_split() ? (y < causal_bounds_[0] ? 2 : 0) : (y > causal_bounds_[2] ? 3 : 1);
     if (family < 2 && std::abs(y-causal_split()) <= causal_near_width_) return causal_near_lead_[family];
     return causal_lock_lead_[family];
@@ -3845,6 +3867,8 @@ class PpOnnxPolicy {
   std::vector<float> obs_f_;
   bool dual_planner_stream_ = false, causal_stream_ = false;
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
+  bool mixed_six_ = false;
+  Eigen::VectorXd style_cuts_, style_lanes_, style_leads_;
   Eigen::VectorXd causal_near_lead_;
   double causal_near_width_ = 0.;
   int causal_clear_ = 0;

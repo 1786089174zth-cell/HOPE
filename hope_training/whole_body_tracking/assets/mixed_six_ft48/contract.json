@@ -1,0 +1,103 @@
+{
+  "plane_x": 0.58,
+  "home_y": -0.4225,
+  "table_z": 0.76,
+  "split_y": -0.275,
+  "step_fh_y": -0.58,
+  "step_bh_y": 0.1,
+  "transport_s": 0.03,
+  "solve_s": 0.005,
+  "freeze_s": 0.04,
+  "clear_packets": 2,
+  "lead_upper_s": [
+    0.25,
+    0.4,
+    0.55,
+    0.7
+  ],
+  "radius_m": [
+    0.023,
+    0.077,
+    0.105,
+    0.12,
+    0.149
+  ],
+  "lock_lead_s": [
+    0.7,
+    0.55,
+    0.62,
+    0.62
+  ],
+  "velocity_support": [
+    [
+      0.215,
+      3.182,
+      -0.51,
+      1.215,
+      -0.592,
+      2.0
+    ],
+    [
+      0.325,
+      3.157,
+      -1.003,
+      1.109,
+      -0.617,
+      2.0
+    ]
+  ],
+  "position_support": [
+    [
+      0.55,
+      0.61,
+      -0.92,
+      -0.275,
+      0.794,
+      1.548
+    ],
+    [
+      0.55,
+      0.61,
+      -0.275,
+      0.661,
+      0.793,
+      1.728
+    ]
+  ],
+  "boundary_width_m": 0.08,
+  "boundary_lock_lead_s": [
+    0.62,
+    0.55
+  ],
+  "style_cuts": [
+    -0.58,
+    -0.44,
+    -0.275,
+    -0.12,
+    0.1
+  ],
+  "style_lanes": [
+    4,
+    2,
+    0,
+    1,
+    5,
+    3
+  ],
+  "style_names": [
+    "stand_forehand",
+    "stand_backhand",
+    "stand_forehand_video",
+    "step_backhand",
+    "stand_forehand_right_load_smooth",
+    "stand_backhand_left_load"
+  ],
+  "style_lock_lead_s": [
+    0.7,
+    0.55,
+    0.86,
+    0.62,
+    0.86,
+    0.74
+  ]
+}

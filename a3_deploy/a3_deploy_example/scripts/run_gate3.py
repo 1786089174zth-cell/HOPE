@@ -338,7 +338,7 @@ def execute(args):
             # Rounded: -0.58 + 0.58 must be 0.0, not a float residue of the bundle's box centre.
             "PP_XHIT": str(round(float(scene_env.get("PP_STATION_X", DEFAULT_STATION_X)) + plane, 9) + 0.0),
             "PP_SPLIT_Y": str(support["hope_planner"]["ros__parameters"]["swing_side_split_y"]),
-            "PP_SPLIT_HYST": "0.04", "PP_XHIT_FREEZE_SESSION_HOME": "false",
+            "PP_SPLIT_HYST": str(support["hope_planner"]["ros__parameters"]["swing_side_hysteresis_y"]), "PP_XHIT_FREEZE_SESSION_HOME": "false",
             "PP_SWING_SIDE_REFERENCE_MODE": "session_home_v1",
             "PP_EXTRA_ARGS": "--gate3-qdes-audit-only --gate3-force-every-flight --shared-session-home",
         })

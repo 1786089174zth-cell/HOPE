@@ -104,3 +104,26 @@ For the full recorded-clip and direct-bank evaluations, supply the data listed i
 | 早首包，延后锁手，只保留首包 | 243 | 69 |
 
 早发两组共用的首包在 16 球上判错手。允许延后锁手纠正了其中 2 球，同时把另外 2 球从正确侧改到了错误侧。新策略独立完成了两轮随机初始化训练和 ONNX 导出。两轮模型在完整 Gate3 仿真中于首个发球前失稳，该次记录为 0 次发球、1 次跌倒。
+
+### 六动作双 MLP 与教授 FT48 原库
+
+运行 `./train_mixed_six.sh` 从零训练。原地正手、原地反手和跨步反手沿用 HOPE 参考；视频正手、右移重心正手（平滑版）、左移重心反手取自 nohope 的 `e5e55fa`。相同飞行仍允许早期修正，锁定时按当时已收到的横向目标选择动作，随后同侧位置、拍速和钟点继续更新。观测第 81 号槽（从 0 编号）在锁定前为 0，锁定后传给上下身双 MLP 的编号如下。横向为相对本局 HOME 的米数。
+
+| 范围 | 动作 | 编号 |
+|---|---|---:|
+| y ≤ −0.58 | 右移重心正手（平滑版） | 5 |
+| −0.58 < y ≤ −0.44 | 视频正手 | 3 |
+| −0.44 < y ≤ −0.275 | 原地正手 | 1 |
+| −0.275 < y ≤ −0.12 | 原地反手 | 2 |
+| −0.12 < y ≤ 0.10 | 左移重心反手 | 6 |
+| y > 0.10 | 跨步反手 | 4 |
+
+这些分界是初始路由参数。三个新动作的锁定时限采用示范准备时长，待训练后的策略和真机验证。导出命令 `python tools/build_bundle.py CHECKPOINT OUTPUT` 会生成六动作 ONNX 和与之匹配的 `planner/mixed_six.json`。Runner 需使用本分支的六动作版本，视觉侧的逐帧首包配置为 `dual_causal_stream`。
+
+训练默认 60% 按教授原题练习、40% 读取已重建的 HOPE 来球和原生 Planner 指令序列。教授原文件记录击球目标、来球速度、旋转和预告时长。这部分直接使用源指令。逐帧修正来自具备因果回放的第二组。两组在训练和评估中分别取训练集或留出集。教授题库的 271,976 条合格记录全部保留，其中 217,528 条训练、54,448 条留出。训练先按六类动作抽样，在各动作中按有球的横向和高度格抽样。教授训练题额外有 25% 的抽样机会取带动作配对的原题。未配对的原题继续提供触球和落台奖励。配对文件只保存动作参考与关节修正。
+
+教授主线当前发布的 FT48 题库在 0.58 m 平面（容差 0.1 mm）有 184,735 条合格记录，其中 172,057 条带有源合法回球标记。审计网格覆盖 y 从 −1.0 至 +0.7 m、高度从 0.8 至 1.6 m，格宽 10 cm、格高 16 cm。训练和留出分别占据 85/85 格。格外另有 42 条合格记录，高于 1.60 m 的仅 3 条。网格测量的是来球支持范围。六动作策略的回球成功率单独评估。
+
+`python tools/real/audit_ft48.py --verify-main` 查询官方 main 当前提交、读取其 FT48 配置，并核对本地题库的 Git blob。`python evaluate.py CHECKPOINT suite=ft48` 评估留出的教授原题，`suite=stream` 评估留出的因果回放。日志分别统计边缘（y < −0.80 或 y ≥ +0.50 m）、中央和因果来球的尝试、触球及合法回球数。辅助示范可用 `tools/real/build_mixed_six.py NOHOPE_CHECKOUT` 重建，来源版本为 `e5e55fa`。
+
+[教授 FT48 训练配置](https://github.com/hitchopen/HOPE/blob/d24baa0fb939e1b5c3f4669544dbb208135482c2/hope_training/supermimic_hope/configs/ft48_137000.json) · [nohope 动作改动](https://github.com/1786089174zth-cell/nohope/commit/e5e55fae35caa6072d4d4b7a1842583bf8c08926) · [原题库审计](../whole_body_tracking/assets/mixed_six_ft48/ft48_audit.json) · [逐格样本数](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.csv) · [平面覆盖图](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.png)

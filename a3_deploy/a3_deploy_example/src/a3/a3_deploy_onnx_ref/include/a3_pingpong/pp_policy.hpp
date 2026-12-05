@@ -801,7 +801,8 @@ class PpPolicy {
           reach_offset_clip_[c] = Vec2(
               cfg_.racket_pos_w_clip[c][0], cfg_.racket_pos_w_clip[c][1]);
           hp_y_band_[c] = Vec2(b[2], b[3]);
-          hp_z_band_[c] = Vec2(b[4], b[5]);
+          const auto& z_box = onnx_.mixed_six() ? onnx_.hp_pos_support_boxes()[c] : b;
+          hp_z_band_[c] = Vec2(z_box[4], z_box[5]);
         }
         if (onnx_.hp_vel_boxes().size() >= 2) {  // per-clip trained vel box -> engage/stream gate
           for (int c = 0; c < 2; ++c) {
@@ -2566,6 +2567,7 @@ class PpPolicy {
         const double y = planner_frozen_pos_w_.y()-station_session_origin_w_.y();
         causal_locked_ = causal_immediate_ || causal_clear_count_ >= onnx_.causal_clear_packets() ||
             tg.time_to_strike <= onnx_.causal_lock_lead(y) + 1e-8;
+        if (causal_locked_) causal_style_code_ = onnx_.stroke_code(y);
         if (causal_locked_)
           std::fprintf(stderr,"[pp hand lock] tick=%llu flight=%llu side=%d tts=%.3f y=%.3f radius=%.3f\n",
                        static_cast<unsigned long long>(tick_idx),
@@ -2573,7 +2575,7 @@ class PpPolicy {
                        tg.time_to_strike, y, causal_radius_);
       }
       obs[76] = active ? causal_radius_ : 0.0;
-      obs[81] = active && causal_locked_ ? 1.0 : 0.0;
+      obs[81] = active && causal_locked_ ? causal_style_code_ : 0.0;
       if (!active && !natural_recovery_active_.load() && station_session_origin_set_) {
         obs.segment<3>(103) = Vec3(station_session_origin_w_.x()+0.465, station_session_origin_w_.y()-0.5975, 1.11)-st.base_pos_w;
         obs.segment<3>(106) = Vec3(1.925, 0., 0.65);
@@ -5871,6 +5873,7 @@ class PpPolicy {
   std::uint64_t planner_stream_revisions_ = 0;
   double causal_radius_ = 0.;
   int causal_clear_count_ = 0, causal_last_sign_ = 0;
+  int causal_style_code_ = 0;
   bool causal_locked_ = false;
   bool causal_first_only_ = std::getenv("HOPE_CAUSAL_FIRST_ONLY") &&
                             std::string(std::getenv("HOPE_CAUSAL_FIRST_ONLY")) == "1";

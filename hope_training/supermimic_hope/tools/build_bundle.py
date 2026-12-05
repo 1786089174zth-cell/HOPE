@@ -51,6 +51,13 @@ def check_contract(meta: dict, config: dict, assets_root: Path) -> None:
     manifest = assets_root / task["assets"] / "manifest.json"
     if not manifest.is_file():
         raise SystemExit(f"motion manifest of the checkpoint is missing: {manifest}")
+    if task["assets"] == "assets/mixed_six_ft48":
+        import json
+        if task.get("motion_manifest_sha256") != sha256(manifest):
+            raise SystemExit("Six-stroke checkpoint and motion manifest differ")
+        # The template provides the two unchanged neutral FH/BH anchors.
+        if json.loads(manifest.read_text())["reference_manifest_sha256"] == meta["hitter_pure_motion_manifest_sha256"]:
+            return
     if sha256(manifest) != meta["hitter_pure_motion_manifest_sha256"]:
         raise SystemExit(f"motion assets: {manifest} is not the template's motion set")
 
@@ -163,10 +170,25 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         if causal:
             import json
             from supermimic_hope.core.causal_stream import DATA, contract_sha256
-            if config["task"].get("causal_contract_sha256") != contract_sha256():
+            from supermimic_hope.core import mixed_six
+            mixed = config["task"]["assets"] == "assets/mixed_six_ft48"
+            directory = mixed_six.ASSETS if mixed else DATA
+            if config["task"].get("causal_contract_sha256") != contract_sha256(directory):
                 raise ValueError("Causal bundle calibration differs from training")
-            contract = json.loads((DATA / "contract.json").read_text())
+            contract = json.loads((directory / "contract.json").read_text())
             updated["supermimic_actor_architecture"] = architecture
+            if mixed:
+                updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v1"
+                updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"
+                updated["supermimic_stroke_reference_sha256"] = config["task"]["motion_manifest_sha256"]
+                updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA
+                for k in ("style_cuts", "style_lanes", "style_lock_lead_s", "style_names"):
+                    updated["causal_" + k] = ",".join(map(str, contract[k]))
+                def boxes(key):
+                    return ";".join(",".join(map(str, box)) for box in contract[key])
+                updated["hitter_pure_position_support_contract"] = "qualified_stroke_pool_envelope_v1"
+                updated["hitter_pure_pos_support_per_clip"] = boxes("position_support")
+                updated["hitter_pure_vel_range_per_clip"] = boxes("velocity_support")
             for k in ("radius_m", "lead_upper_s", "lock_lead_s", "boundary_lock_lead_s"):
                 updated["causal_"+k] = ",".join(map(str,contract[k]))
             updated["causal_boundary_width_m"] = str(contract["boundary_width_m"])
@@ -183,6 +205,21 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         policy_sha256=sha256(target), checkpoint_sha256=checkpoint_sha, checkpoint=str(checkpoint),
         export_source="supermimic_hope/tools/build_bundle.py", training_backend=str(payload["format"]),
         actor_weights=averaged)
+    if causal and mixed:
+        # Use the same fixed-HOME contract consumed by Gate3 and the field Planner.
+        sys.path.insert(0, str(REPO / "a3_deploy/a3_deploy_example/scripts"))
+        from pp_fixed_home_profile import planner_profile
+        inspection = dict(station_contract="fixed_session_anchor_v1", policy_abi="ball_clock_110_v1",
+                          mixed_six_strokes=True, position_support=contract["position_support"],
+                          velocity_support=contract["velocity_support"])
+        profile, _ = planner_profile(inspection)
+        official_path = TEMPLATE.parent / "planner/model137000.json"
+        official = json.loads(official_path.read_text())
+        params = official["hope_planner"]["ros__parameters"]
+        params.update(profile["hope_planner"]["ros__parameters"])
+        params.update(ball_y_filter_enabled=False, ball_y_filter_state_file="")
+        (output / "planner").mkdir()
+        (output / "planner/mixed_six.json").write_text(json.dumps(official, indent=2) + "\n")
     (output / "params/deploy.yaml").write_text(yaml.safe_dump(deploy, sort_keys=False))
     x = np.random.default_rng(0).normal(size=(1, OBS * int(config["frames"]))).astype(np.float32)
     np.savez(output / "actor_probe.npz", obs=x, actions=actor.flat_forward(torch.from_numpy(x)).detach().numpy())

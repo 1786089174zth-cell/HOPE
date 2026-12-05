@@ -33,7 +33,7 @@ def planner_profile(inspection, home_topic='/hope/runner/session_home_hdu_flat')
         'swing_side_fh_y_range': fh[2:4],
         'swing_side_bh_y_range': bh[2:4],
         'swing_side_split_y': (fh[3] + bh[2]) / 2,
-        'swing_side_hysteresis_y': 0.04,
+        'swing_side_hysteresis_y': 0.0 if inspection.get('mixed_six_strokes') else 0.04,
         'x_hit_follow_robot': False,
         'x_hit_freeze_session_home': False,
         'x_hit_bh_delta': 0.0,

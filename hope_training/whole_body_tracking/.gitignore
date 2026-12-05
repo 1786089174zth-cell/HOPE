@@ -74,3 +74,7 @@ artifacts/
 # SuperMimic v1.0 (ft48_137000): the four clips, their arm adapter and the clip question bank.
 !/assets/wide_stroke_v26_urdf2_plane058_20261110/
 !/assets/wide_stroke_v26_urdf2_plane058_20261110/**
+
+# FT48 six-stroke policy references, sparse adapters and source coverage audit.
+!/assets/mixed_six_ft48/
+!/assets/mixed_six_ft48/**

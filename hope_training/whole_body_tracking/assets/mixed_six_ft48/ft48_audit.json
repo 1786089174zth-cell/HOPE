@@ -1,0 +1,38 @@
+{
+  "bank_sha256": "1f634507c420042aa447d674c8866d097b872462b0cde4ebdab344a7c0c3dc11",
+  "rows": 277632,
+  "qualified": 271976,
+  "qualified_and_source_legal": 259298,
+  "ft48_train": 217528,
+  "ft48_heldout": 54448,
+  "fixed_plane_qualified": 184735,
+  "fixed_plane_qualified_legal": 172057,
+  "plane_tolerance_m": 0.0001,
+  "fixed_plane_ranges_m": [
+    [
+      0.5799014568328857,
+      0.5800997614860535
+    ],
+    [
+      -0.9199523329734802,
+      0.6600915789604187
+    ],
+    [
+      0.793182909488678,
+      1.7273350954055786
+    ]
+  ],
+  "occupied_cells": 85,
+  "train_occupied_cells": 85,
+  "heldout_occupied_cells": 85,
+  "grid_cells": 85,
+  "qualified_outside_grid_on_plane": 42,
+  "qualified_outside_runner_position_or_velocity_bounds": 0,
+  "upstream": {
+    "repository": "hitchopen/HOPE",
+    "branch": "main",
+    "commit": "d24baa0fb939e1b5c3f4669544dbb208135482c2",
+    "path": "hope_training/supermimic_hope/assets/general_questions_v1_g1234_urdf2_home058_split034.npz",
+    "git_blob": "daf1762867e7098d453e6ce9868ff8363ddbd7fc"
+  }
+}

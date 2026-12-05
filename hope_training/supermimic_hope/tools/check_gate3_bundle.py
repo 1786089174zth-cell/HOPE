@@ -45,7 +45,8 @@ def main(argv=None):
     active = torch.ones(31)
     active[[11, 16]] = 0.0
     architecture = payload["config"].get("actor_architecture", "single")
-    if meta.get("supermimic_actor_architecture", "single") != architecture:
+    export_architecture = ("dual_body_mlp_causal_six_v1" if payload["config"]["task"]["assets"] == "assets/mixed_six_ft48" else architecture)
+    if meta.get("supermimic_actor_architecture", "single") != export_architecture:
         raise SystemExit("Bundle actor architecture differs from checkpoint")
     stream = payload["config"]["task"].get("planner_replay_probability", 0) > 0
     stream = stream or payload["config"]["task"].get("causal_stream_probability", 0) > 0
