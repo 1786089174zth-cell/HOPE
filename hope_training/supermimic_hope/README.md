@@ -47,6 +47,22 @@ always fits the original team rewards and supplies the same terminal value
 to both actor objectives. Branch gradients are routed before one joint clip
 and optimizer step. The two logged branch gradient norms are pre-clipping.
 
+### 四动作双 MLP 从零训练与连续 Planner
+
+在本目录运行 `bash train_dual_stream.sh`。它沿用第 35,866 次迭代实验的四动作题库、奖励和训练参数，默认训练 35,866 次。两套策略网络和动力学模型均随机初始化。设置 `SUPERMIMIC_PYTHON` 可指定装有 MuJoCo-Warp 和 PyTorch 的解释器。
+
+每个新球有 75% 的概率抽取同侧 FT48 记录。训练器用发布提前量重建发布时间，按 20 ms 控制周期更新目标位置、期望拍速和预计击球时间。记录未提供逐包接收延迟。修正会跨正反手边界时，该球使用原题。记录的末次采用指令用于对齐题库目标，物理得分仍按题库计算。77 条训练记录与 17 条评估记录按飞行划分。
+
+同一 checkpoint 可以按相同 seed 和题库分别评估两种接收方式。下列命令中的 `CHECKPOINT` 指向本次新训练保存的文件。
+
+```bash
+python evaluate.py "$CHECKPOINT" seed=17 first_packet_only=0
+python evaluate.py "$CHECKPOINT" seed=17 first_packet_only=1
+python tools/build_bundle.py "$CHECKPOINT" /tmp/hope-dual-policy
+```
+
+在仓库根目录运行 `bash run_gate3.sh --policy-dir /tmp/hope-dual-policy --check` 可核对原生 Runner 和发球配置。去掉 `--check` 运行仿真，增加 `--first-packet-only` 可执行单包对照。用于 OptiTrack 或 Avatar Pro 的 ROS bridge 支持 `HOPE_PACKETIZER_PROFILE=dual_mlp_stream`。该发包配置的首包调度目标为 0.35 s，之后每 20 ms 有一次修正机会，接收端在预计击球前最后 40 ms 冻结。
+
 ### What it does
 
 The landing-window work below is separate and is not part of the 1.0 policy.

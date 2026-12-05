@@ -118,7 +118,12 @@ def test_supermimic_scenes_resolve_at_their_station():
     assert scenes
     for path in scenes:
         cfg = yaml.safe_load(path.read_text())
-        assert gate3.scene_environment(cfg)["PP_STATION_X"] == "-0.58", path.name
+        env = gate3.scene_environment(cfg)
+        if path.name in ("ball_paths.yaml", "ball_paths_plane058.yaml"):
+            # The original 35,866 scenes use Gate3's default station.
+            assert "PP_STATION_X" not in env, path.name
+        else:
+            assert env["PP_STATION_X"] == "-0.58", path.name
 
 
 def test_planner_gets_the_return_physics_in_the_field_launcher_order():

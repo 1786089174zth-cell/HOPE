@@ -154,6 +154,8 @@ def parser():
     p.add_argument("--output", help="new result directory; generated automatically by default")
     p.add_argument("--runtime", help="one-time environment config override")
     p.add_argument("--check", action="store_true", help="load the actual Runner policy, print resolved run; do not start simulation")
+    p.add_argument("--first-packet-only", action="store_true",
+                   help="dual-body comparison with identical first-packet scheduling and no revisions")
     p.add_argument("--dry-run", action="store_true", help="alias for --check")
     p.add_argument("--configure", action="store_true", help="save installed environment paths once")
     p.add_argument("--runner-dist")
@@ -304,6 +306,17 @@ def execute(args):
         physics = yaml.safe_load(physics_path.read_text())
         physics["hope_planner"]["ros__parameters"].update(support["hope_planner"]["ros__parameters"])
         physics["hope_planner"]["ros__parameters"].update(GATE3_BALL_Y_FILTER)
+        if inspection.get("dual_planner_stream"):
+            # Keep the baseline ball physics and the bundle's own HOME/swing geometry.
+            base = physics_path.parent
+            packetizer = yaml.safe_load((base / "model21800_flight_packetizer.yaml").read_text())
+            ft48 = yaml.safe_load((base / "ft48_137000/model21800_flight_packetizer.yaml").read_text())
+            params = packetizer["hope_ball_flight_packetizer"]["ros__parameters"]
+            params.update(ft48["hope_ball_flight_packetizer"]["ros__parameters"])
+            params["adaptive_stream_period_s"] = 0.0 if args.first_packet_only else 0.02
+            stream_path = out / "packetizer.yaml"
+            stream_path.write_text(yaml.safe_dump(packetizer))
+            scene_env["PP_PACKETIZER_CONFIG"] = str(stream_path)
         profile_path = out / "fixed_home_ppq004.yaml"
         profile_path.write_text(yaml.safe_dump(physics))
         scene_env.update({

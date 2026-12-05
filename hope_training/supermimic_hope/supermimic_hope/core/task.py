@@ -438,6 +438,11 @@ class TaskCfg:
     # taking it (position, time): today one command is frozen at engage. 0 = one error for the whole stroke.
     target_stream_s: float = 0.0
     target_stream_white: float = 0.2
+    # Replace this fraction of questions' announcement clocks and public targets with
+    # FT48 field revision sequences. The nominal task and reward retain the sampled ball.
+    planner_replay_probability: float = 0.0
+    planner_replay_split: str = "train"
+    planner_first_packet_only: bool = False
     # The strike time MOVES during the stroke (2026-11-29). With the Planner's stream the Runner takes every revision of
     # the flight until 0.04 s before the strike. Gate3, the full Monday pipeline, 636 real-session balls (ft48 137000 and
     # ft89 159000 alike): the strike time moves by 20-24 ms (sd) during the last 0.2 s; the final command is within
@@ -696,6 +701,16 @@ class FourStrokeTask:
         self.N, self.device = N, dev
         f32 = dict(dtype=torch.float32, device=dev)
         self.gen = torch.Generator(device=dev).manual_seed(seed + 1)
+        self.planner_replay = None
+        if not 0 <= cfg.planner_replay_probability <= 1:
+            raise ValueError("planner_replay_probability must be in [0, 1]")
+        if cfg.planner_replay_probability:
+            from .planner_replay import PlannerReplay
+            if max(cfg.target_error) or cfg.retime_probability:
+                raise ValueError("FT48 replay supplies its own position and deadline changes")
+            self.planner_replay = PlannerReplay(a3.REPO / "research/return_planner/20261130-spin",
+                                                self.dt, STRIKE_FRAME, cfg.planner_replay_split, dev)
+            self.planner_trace = torch.zeros(N, device=dev, dtype=torch.long)
         self.kin = Kinematics(sim.model, a3.JOINTS).to(dev)
         self.track = torch.tensor(self.kin.index(TRACKED), device=dev)  # device index: capture-safe
         self.feet = torch.tensor([TRACKED.index(n) for n in a3.FEET], device=dev)  # positions inside ``track``
@@ -1110,6 +1125,21 @@ class FourStrokeTask:
                 lo = torch.where(extra, torch.where(family % 2 == 0, -9.0, split + 0.002), lo)
                 hi = torch.where(extra, torch.where(family % 2 == 0, split - 0.002, 9.0), hi)
             self.jit_pos[ids, 1] += (y.clamp(lo, hi) - y)
+        if self.planner_replay is not None:
+            replay = self.planner_replay
+            trace = replay.draw(family, self._rand(n), self._rand(n) < cfg.planner_replay_probability)
+            # A transferred revision may move a new ball across its committed hand boundary.
+            # Keep the original question in that case; do not teach an unexecutable hand switch.
+            y = self.q_pos[row, 1] + self.jit_pos[ids, 1]
+            split = cfg.side_bounds[1]
+            supported = torch.where(family % 2 == 0, y + replay.max_y[trace] <= split,
+                                    y + replay.min_y[trace] >= split)
+            trace = torch.where(supported, trace, 0)
+            self.planner_trace[ids] = trace
+            lead = torch.where(trace > 0, replay.notice[trace], lead)
+            self.notice[ids] = lead
+            self.short[ids] = torch.where(trace > 0, (lead >= cfg.short_notice_min_s) & (lead < self.T[family]), self.short[ids])
+            self.rush[ids] = torch.where(trace > 0, lead < cfg.short_notice_min_s, self.rush[ids])
         self._stroke_table[ids] = 0.0
         self.k[ids] = STRIKE_FRAME - torch.round(lead / self.dt).long()
         self.wait[ids] = -1
@@ -1450,6 +1480,16 @@ class FourStrokeTask:
                 size = 0.1 + 0.9 * tts.clamp(0.0, 0.45) / 0.35
                 white = self.cfg.target_stream_white * self._randn(int(self.N), 3) if self.cfg.target_stream_white > 0 else 0.0
                 err = (self.target_z + white) * self._target_error * size[:, None] * live
+            public_pos, public_vel, public_tts = tpos + err * self._yz, tvel, tts + err[:, 0]
+            if self.planner_replay is not None:
+                if self.cfg.planner_first_packet_only:
+                    offsets = self.planner_replay.first_packet[self.planner_trace]
+                else:
+                    ticks = (STRIKE_FRAME - self.k).clamp(0, STRIKE_FRAME)
+                    offsets = self.planner_replay.tables[self.planner_trace, ticks]
+                public_pos = public_pos + offsets[:, :3]
+                public_vel = public_vel + offsets[:, 3:6]
+                public_tts = public_tts + torch.where(in_hold.bool(), 0., offsets[:, 6])
             self._tape = dict(
                 ref=ref, tts=tts, in_hold=in_hold.float(), idle=startup.float(),
                 tpos=tpos, tvel=tvel, vin=self.q_vin[row], spin=self.q_spin[row],
@@ -1459,9 +1499,9 @@ class FourStrokeTask:
                 sign=torch.where(self.family % 2 == 0, 1.0, -1.0),
                 family=self.family.float(),
                 # what the actor is told: the idle packet before the first ball, else the biased target
-                obs_tpos=torch.where(idle, self._idle_pos[None], tpos + self.target_bias + err * self._yz),
-                obs_tts=tts + err[:, 0],
-                obs_tvel=torch.where(idle, self._idle_vel[None], tvel),
+                obs_tpos=torch.where(idle, self._idle_pos[None], public_pos + self.target_bias),
+                obs_tts=public_tts,
+                obs_tvel=torch.where(idle, self._idle_vel[None], public_vel),
                 mocap_bias=self.mocap_bias, mocap_rpy=self.mocap_rpy, q0=self.q0,
                 mocap_hold=(self.mocap_out > 0).float(), mocap_pose=self.mocap_pose,
                 load=self._load(),

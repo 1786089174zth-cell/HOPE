@@ -462,7 +462,10 @@ class PpPolicy {
         legs_passive_(cfg.legs_passive), waist_passive_(cfg.waist_passive),
         leg_clamp_rad_(cfg.leg_clamp_rad), leg_smooth_alpha_(cfg.leg_smooth_alpha),
         last_action_(Eigen::VectorXd::Zero(kNumJoints)) {
-    if (const char* stream_floor = std::getenv("HOPE_STREAM_FLOOR_S")) {
+    if (onnx_.dual_planner_stream()) {
+      cfg_.stream_target = cfg_.stream_shared_home = cfg_.stream_time = true;
+      cfg_.stream_tts_floor_s = 0.04;
+    } else if (const char* stream_floor = std::getenv("HOPE_STREAM_FLOOR_S")) {
       cfg_.stream_target = cfg_.stream_shared_home = cfg_.stream_time = true;
       cfg_.stream_tts_floor_s = std::atof(stream_floor);
       std::fprintf(stderr, "[pp] target stream on: revisions of the swinging flight move the target and the "
@@ -5721,7 +5724,7 @@ class PpPolicy {
         cfg_.target_frame == PpTargetFrame::kBodyOnce || !racket_in_) return;
     const auto snap = racket_in_->Latest();
     if (cfg_.shared_session_home && !SharedHomeCommandMatches_(snap.cmd)) return;
-    if (cfg_.shared_session_home &&
+    if ((cfg_.shared_session_home || onnx_.dual_planner_stream()) &&
         (snap.producer_epoch != planner_frozen_producer_epoch_ ||
          snap.cmd.flight_id != planner_frozen_flight_id_ ||
          snap.cmd.revision_id <= planner_frozen_revision_id_ ||
@@ -5744,7 +5747,10 @@ class PpPolicy {
       return;
     const std::uint64_t origin = swing_clock_origin_.load();
     const double t = (tick_idx >= origin ? tick_idx - origin : 0) * cfg_.dt * swing_speed_.load();
-    if (planner_tts0_ - t < cfg_.stream_tts_floor_s) return;  // freeze near the strike
+    const double public_tts = (onnx_.uses_late_reveal_raw_tts_contract()
+                                   ? planner_actor_tts0_ : planner_tts0_) - t;
+    const double freeze_tts = onnx_.dual_planner_stream() ? public_tts : planner_tts0_ - t;
+    if (freeze_tts < cfg_.stream_tts_floor_s) return;
     Vec3 pos_w = snap.cmd.pos_w;
     Vec3 vel_w = snap.cmd.vel_w;
     if (snap.cmd.frame_code == 1) {
@@ -5755,9 +5761,19 @@ class PpPolicy {
     const int c = clip_id_from_swing_sign(planner_frozen_sign_);
     const Vec2 tgt_xy(pos_w[0], pos_w[1]);
     const Vec2 base_xy(last_base_pos_[0], last_base_pos_[1]);
-    if ((tgt_xy - reach_offset_clip_[1 - c] - base_xy).norm() <
-        (tgt_xy - reach_offset_clip_[c] - base_xy).norm())
-      return;  // nearest-station now prefers the OTHER side: keep the locked target
+    if (onnx_.dual_planner_stream()) {
+      if (!station_session_origin_set_ || !pos_w.allFinite() || !vel_w.allFinite() ||
+          snap.cmd.swing_sign != planner_frozen_sign_ ||
+          !std::isfinite(snap.control_time_to_strike_s) || snap.control_time_to_strike_s <= 0.0) return;
+      const Vec2 relative = tgt_xy - station_session_origin_w_;
+      const auto& box = onnx_.hp_pos_support_boxes()[c];
+      if (relative.x() < box[0] || relative.x() > box[1] ||
+          relative.y() < box[2] || relative.y() > box[3] ||
+          pos_w.z() < box[4] || pos_w.z() > box[5]) return;
+    } else if ((tgt_xy - reach_offset_clip_[1 - c] - base_xy).norm() <
+               (tgt_xy - reach_offset_clip_[c] - base_xy).norm()) {
+      return;
+    }
     if (pos_w[2] < hp_z_band_[c][0] - cfg_.gate_z_margin ||
         pos_w[2] > hp_z_band_[c][1] + cfg_.gate_z_margin)
       return;
@@ -5769,13 +5785,12 @@ class PpPolicy {
     planner_frozen_pos_w_ = pos_w;
     if (!cfg_.vel_cmd_box_center) planner_frozen_vel_w_ = vel_w;  // box-center mode: vel stays pinned
     planner_stream_command_seq_ = snap.cmd.command_seq;
+    planner_frozen_revision_id_ = snap.cmd.revision_id;
     double clock_shift = 0.0;
     if (cfg_.stream_time && std::isfinite(snap.control_time_to_strike_s) &&
         snap.control_time_to_strike_s > 0.0) {
       // WHEN follows the revision: both clocks move by the same amount, bounded per revision.
-      const double now_tts = (onnx_.uses_late_reveal_raw_tts_contract()
-                                  ? planner_actor_tts0_ : planner_tts0_) - t;
-      clock_shift = std::clamp(snap.control_time_to_strike_s - now_tts,
+      clock_shift = std::clamp(snap.control_time_to_strike_s - public_tts,
                                -cfg_.stream_time_max_shift_s, cfg_.stream_time_max_shift_s);
       planner_tts0_ += clock_shift;
       planner_actor_tts0_ += clock_shift;

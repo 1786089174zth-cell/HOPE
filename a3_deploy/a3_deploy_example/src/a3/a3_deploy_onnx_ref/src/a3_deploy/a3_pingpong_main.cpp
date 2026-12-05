@@ -446,6 +446,7 @@ int main(int argc, char** argv) {
       YAML::Emitter out;
       out << YAML::BeginMap << YAML::Key << "inspection_version" << YAML::Value << 1
           << YAML::Key << "policy_abi" << YAML::Value << policy.policy_abi()
+          << YAML::Key << "dual_planner_stream" << YAML::Value << policy.dual_planner_stream()
           << YAML::Key << "observation_dim" << YAML::Value << policy.obs_dim()
           << YAML::Key << "action_dim" << YAML::Value << 31
           << YAML::Key << "recurrent_explicit_state" << YAML::Value << policy.is_recurrent()

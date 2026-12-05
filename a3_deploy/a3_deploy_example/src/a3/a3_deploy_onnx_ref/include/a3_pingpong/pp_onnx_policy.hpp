@@ -87,6 +87,12 @@ class PpOnnxPolicy {
       }
     }
     auto md = session_->GetModelMetadata();
+    dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
+    if (dual_planner_stream_ &&
+        (obs_frames_ != 10 || LookupMetaOptional(md, alloc, "supermimic_actor_architecture") != "dual_body_mlp_v1" ||
+         LookupMetaOptional(md, alloc, "hitter_pure_station_contract") != "fixed_session_anchor_v1"))
+      throw std::runtime_error("dual-body target streaming requires the 10-frame fixed-HOME bundle");
+
     if (obs_frames_ > 1) {
       const std::string declared = LookupMetaOptional(md, alloc, "obs_frame_history");
       if (declared.empty() || std::stoi(declared) != obs_frames_)
@@ -3423,6 +3429,7 @@ class PpOnnxPolicy {
   }
 
   // Frames per ONNX input (1 unless the model declares obs_frame_history).
+  bool dual_planner_stream() const { return dual_planner_stream_; }
   int obs_frames() const { return obs_frames_; }
   // Forget the frame history: the next policy tick seeds every slot with its own frame.
   void reset_obs_history() { obs_history_seeded_ = false; }
@@ -3805,6 +3812,7 @@ class PpOnnxPolicy {
   int gait_max_cycles_ = 0;
   double gait_velocity_max_ = 0.0;
   std::vector<float> obs_f_;
+  bool dual_planner_stream_ = false;
   int obs_frames_ = 1;                 // consecutive frames per ONNX input
   std::vector<float> obs_history_;     // obs_frames_ frames, oldest first
   bool obs_history_seeded_ = false;

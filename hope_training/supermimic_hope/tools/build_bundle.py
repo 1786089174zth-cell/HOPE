@@ -6,13 +6,13 @@ The result is the two-file policy directory that ``run_gate3.sh --policy-dir`` a
 
 The Runner needs more than the network: joint tables, limits, the hitter_pure contract, the strike box, the
 forehand | backhand split and the reference clips. All of it belongs to the task, not to a checkpoint, so it is
-taken from a template bundle, by default the released ft48_137000. Only the actor's weights, its observation
+taken from the released ft48_137000 template for a single actor or the archived 35,866 template for a dual actor. Only the actor's weights, its observation
 normalizer and the entries that name the checkpoint are replaced. Built from ft48's own checkpoint
 (model_137000.pt, sha256 1a4d6329...) the result is the released policy.onnx, byte for byte.
 
 That only holds while the checkpoint was trained for the template's contract, so the tool stops when the history
 length, the network shape, the motion assets or the forehand | backhand split (``task.side_bounds[1]``) differ.
-The strike plane (0.58 m ahead of the station) and the lateral reach (-0.92..+0.64 m) are the template's and are
+The strike plane and lateral reach are supplied by the selected template and are
 NOT checked: a policy trained for another geometry needs another template.
 
 ``actor_probe.npz`` (a random input and the actor's answer) is written next to the two files, and the tool ends
@@ -31,6 +31,7 @@ sys.path.insert(0, str(PKG))
 import train  # noqa: E402,F401 -- adds the pinned dependency directory (onnxruntime) to sys.path
 
 TEMPLATE = REPO / "a3_deploy/a3_deploy_example/models/foxglove_policies/model137000/ft48_137000/policy"
+DUAL_TEMPLATE = REPO / "docs/worklog/evidence/supermimic-4090-a050-s17-35866/gate3"
 PASSIVE = (11, 16)  # head yaw, head pitch: the action is zero
 
 
@@ -81,7 +82,7 @@ def replace_actor(model, state: dict) -> None:
         slots[name].CopyFrom(numpy_helper.from_array(np.ascontiguousarray(new), name))
 
 
-def build(checkpoint: Path, output: Path, template: Path = TEMPLATE, weights: str = "ema") -> Path:
+def build(checkpoint: Path, output: Path, template: Path | None = None, weights: str = "ema") -> Path:
     import numpy as np
     import onnx
     import torch
@@ -89,22 +90,29 @@ def build(checkpoint: Path, output: Path, template: Path = TEMPLATE, weights: st
 
     from supermimic_hope.core.nets import OBS, Actor
 
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    if payload.get("format") != "supermimic_hope_core_v1":
+        raise SystemExit(f"{checkpoint} is not a SuperMimic core checkpoint")
+    config = payload["config"]
+    architecture = config.get("actor_architecture", "single")
+    if template is None:
+        template = DUAL_TEMPLATE if architecture == "dual_body_mlp_v1" else TEMPLATE
     source, deploy_path = template / "exported/policy.onnx", template / "params/deploy.yaml"
+    if template == DUAL_TEMPLATE:
+        source, deploy_path = template / "policy.onnx", template / "deploy.yaml"
     deploy = yaml.safe_load(deploy_path.read_text())
     if deploy["provenance"]["policy_sha256"] != sha256(source):
         raise SystemExit(f"template {template}: deploy.yaml does not belong to its policy.onnx")
-    payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
-    if payload.get("format") != "supermimic_hope_core_v1":
-        raise SystemExit(f"{checkpoint} is not a supermimic_hope core checkpoint")
-    config = payload["config"]
     model = onnx.load(str(source))
     meta = {p.key: p.value for p in model.metadata_props}
+    if meta.get("supermimic_actor_architecture", "single") != architecture:
+        raise SystemExit("template and checkpoint actor architectures differ")
     check_contract(meta, config, REPO / "hope_training/whole_body_tracking")
 
     key = "actor_ema" if weights == "ema" and "actor_ema" in payload else "actor"
     active = torch.ones(31)
     active[list(PASSIVE)] = 0.0
-    actor = Actor(int(config["frames"]), tuple(config["actor_hidden"]), active)
+    actor = Actor(int(config["frames"]), tuple(config["actor_hidden"]), active, architecture=architecture)
     actor.load_state_dict(payload[key])
     actor.eval()
     replace_actor(model, actor.state_dict())
@@ -121,6 +129,13 @@ def build(checkpoint: Path, output: Path, template: Path = TEMPLATE, weights: st
     if changes:
         raise SystemExit(f"template metadata lacks {sorted(changes)}")
 
+    stream = config["task"].get("planner_replay_probability", 0) > 0
+    if stream and architecture != "dual_body_mlp_v1":
+        raise SystemExit("FT48 replay deployment requires the dual-body actor")
+    if stream or "supermimic_planner_stream" in meta:
+        updated = {p.key: p.value for p in model.metadata_props}
+        updated["supermimic_planner_stream"] = "1" if stream else "0"
+        onnx.helper.set_model_props(model, updated)
     output.mkdir(parents=True, exist_ok=False)
     (output / "exported").mkdir()
     (output / "params").mkdir()
@@ -145,7 +160,7 @@ def main(argv=None):
     checkpoint, output = Path(paths[0]).resolve(), Path(paths[1]).resolve()
     if output.exists():
         raise SystemExit(f"refusing to overwrite {output}")
-    template = Path(opts["template"]).resolve() if "template" in opts else TEMPLATE
+    template = Path(opts["template"]).resolve() if "template" in opts else None
     target = build(checkpoint, output, template, opts.get("weights", "ema"))
     print(f"[bundle] wrote {output} (policy.onnx sha256 {sha256(target)})")
     sys.path.insert(0, str(Path(__file__).resolve().parent))

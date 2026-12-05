@@ -1,0 +1,71 @@
+// Exercise the fixed-HOME wire, native Runner and actor observation with an exported dual policy.
+#include "a3_pingpong/pp_policy.hpp"
+#include <iostream>
+#include <stdexcept>
+
+using namespace a3_pingpong;
+
+static void require(bool ok, const char* reason) {
+  if (!ok) throw std::runtime_error(reason);
+}
+
+int main(int argc, char** argv) {
+  require(argc == 2, "expected a dual-stream policy directory");
+  const std::string dir = argv[1];
+  PpPolicyConfig cfg;
+  cfg.planner_mode = cfg.policy_native = cfg.single_swing = true;
+  cfg.shared_session_home = cfg.gate3_force_every_flight = cfg.gate3_qdes_audit_only = true;
+  cfg.level = 0;
+  cfg.loc_mode = LocMode::kExternalBase;
+  cfg.deploy_cfg_path = dir + "/params/deploy.yaml";
+  PpPolicy runner(dir + "/exported/policy.onnx", cfg);
+  auto base = std::make_shared<PpBasePoseInput>();
+  auto racket = std::make_shared<PpRacketTargetInput>(4);
+  runner.SetBasePoseInput(base);
+  runner.SetRacketInput(racket);
+  runner.SetSessionHomePublisher([](const std::vector<double>&) {});
+
+  robot_io::RobotState state;
+  state.q = runner.official_stand_q();
+  state.dq = Eigen::VectorXd::Zero(31);
+  state.imu_quat_wxyz = Eigen::Vector4d(1, 0, 0, 0);
+  state.imu_gyro = Eigen::Vector3d::Zero();
+  int tick = 0;
+  auto step = [&]() {
+    const double now = PpNowWallSec(), sec = std::floor(now);
+    base->SetFromFlat({2, 1, double(tick + 1), sec, std::floor((now - sec) * 1e9),
+                       -.5, -.7625, 1., 1, 0, 0, 0, 1, double(kV17RequiredBaseFlags), 1, 1});
+    robot_io::RobotCommand command;
+    require(runner.ComputeCommand(tick++, state, command), "control step failed");
+    return runner.last_obs_unsafe().tail(7).eval();  // position, velocity, time to strike
+  };
+
+  runner.rearm_yaw_align();
+  for (int i = 0; i < 20; ++i) step();
+  const auto home = runner.session_home_unsafe();
+  require(home.epoch != 0, "missing session HOME");
+  int seq = 0;
+  auto packet = [&](int revision, double y, double vx, double lead) {
+    const double now = PpNowWallSec(), sec = std::floor(now);
+    racket->SetFromFlat({4, 1, -1, home.x + home.plane_x, home.y + y, 1.03, vx, 0, .7,
+                         lead, now + lead, 0, sec, std::floor((now - sec) * 1e9),
+                         double(++seq), 1, double(revision), 12, .06, double(home.epoch)});
+  };
+
+  packet(1, .02, 1.8, .35);
+  const auto first = step();
+  packet(2, .05, 2., .31);
+  const auto revised = step();
+  require(std::abs(revised[1] - first[1] - .03) < 1e-5, "position revision missing");
+  require(std::abs(revised[3] - first[3] - .2) < 1e-5, "velocity revision missing");
+  require(revised[6] < first[6] - .025 && revised[6] > first[6] - .06, "deadline revision missing");
+  packet(2, .09, 2.2, .25);
+  require(std::abs(step()[3] - revised[3]) < 1e-5, "duplicate revision changed actor input");
+  for (int i = 0; i < 20 && runner.last_obs_unsafe()[109] > .035; ++i) step();
+  require(runner.last_obs_unsafe()[109] <= .035, "actor did not enter freeze window");
+  packet(3, .08, 2.1, .08);
+  const auto frozen = step();
+  require(std::abs(frozen[3] - revised[3]) < 1e-5 && std::abs(frozen[1] - revised[1]) < 1e-5,
+          "late revision changed actor input");
+  std::cout << "DUAL_STREAM_PASS\n";
+}

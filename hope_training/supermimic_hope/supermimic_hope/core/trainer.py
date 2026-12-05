@@ -62,6 +62,8 @@ class TrainCfg:
 class Trainer:
     def __init__(self, cfg: TrainCfg):
         self.cfg = cfg
+        if cfg.task.planner_replay_probability and (cfg.frames != 10 or cfg.actor_architecture != "dual_body_mlp_v1"):
+            raise ValueError("The dual planner stream requires dual_body_mlp_v1 with 10 history frames")
         torch.manual_seed(cfg.seed)
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
