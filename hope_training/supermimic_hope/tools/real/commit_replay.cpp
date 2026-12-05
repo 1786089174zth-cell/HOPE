@@ -7,6 +7,7 @@
 //
 // Optional first-valid or late-stream mode emits revisions and appends the racket
 // solve validity and requested vx,vy,vz (17 doubles per row).
+// first-valid-ft48-spin uses the same forecasts to isolate the field return-spin correction.
 // in: rows of 4 float64 in time order: time (s), ball position in the table frame (x from the robot's edge towards
 // the net, z of the ball's centre above the table top). out: one row of 13 float64 per commit: time of the
 // commit (its latest sample), samples and span (s) of the fit, valid, predicted strike time, ball position (3) and
@@ -17,6 +18,7 @@
 #include "hope_planner_cpp/return_physics_yaml.hpp"
 #include "hope_planner_cpp/spin_estimator.hpp"
 #include "hope_planner_cpp/racket_target_planner.hpp"
+#include "hope_planner_cpp/return_spin/solution.hpp"
 
 #include <yaml-cpp/yaml.h>
 
@@ -59,7 +61,8 @@ static hp::FutureContactConfig future_config(YAML::Node n) {
 
 int main(int argc, char** argv) {
   const std::string mode = argc == 9 ? argv[8] : "";
-  const bool stream = mode == "first-valid" || mode == "late-stream";
+  const bool field_spin = mode == "first-valid-ft48-spin";
+  const bool stream = mode == "first-valid" || mode == "late-stream" || field_spin;
   if (argc != 8 && !(argc == 9 && stream)) {
     std::fprintf(stderr, "usage: commit_replay <return.yaml> <ball.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s>\n");
     return 2;
@@ -105,7 +108,7 @@ int main(int argc, char** argv) {
   cp.future_contact = future_config(pk);
   cp.planner = pc;
   cp.planner.x_hit = plane;
-  ic.adaptive.first_valid = mode == "first-valid";
+  ic.adaptive.first_valid = mode == "first-valid" || field_spin;
   ic.adaptive.stream_period_s = stream ? 0.02 : 0.0;
   if (stream) hp::load_return_timing_yaml(argv[4], pc);
   const hp::RacketTargetPlanner racket(ball, pc, hp::TableParams{});
@@ -143,7 +146,18 @@ int main(int argc, char** argv) {
                            ok ? strike.ball_velocity.x() : nan, ok ? strike.ball_velocity.y() : nan, ok ? strike.ball_velocity.z() : nan,
                            ok ? double(strike.predicted_bounces) : nan, update.snapshot.one_shot.net_cross_source_time_s});
     if (stream) {
-      const auto cmd = racket.plan(strike, pc.target_land, pc.delta_t_flight);
+      auto cmd = racket.plan(strike, pc.target_land, pc.delta_t_flight);
+      if (field_spin && strike.valid) {
+        const auto& snapshot = update.snapshot;
+        const auto observation = hp::return_spin::observe(snapshot.samples.data(), snapshot.sample_count);
+        const auto input = hp::return_spin::inputs(strike, state, predictor, snapshot.carried_spin,
+                                                   observation, snapshot.latest_sample()->source_time_s);
+        if (input.in_domain) {
+          const auto adjusted = racket.plan(hp::return_spin::effective_target(strike, input),
+                                            pc.target_land, pc.delta_t_flight);
+          if (adjusted.valid) cmd = adjusted;
+        }
+      }
       out.insert(out.end(), {cmd.valid ? 1. : 0., cmd.valid ? cmd.velocity.x() : nan,
                              cmd.valid ? cmd.velocity.y() : nan, cmd.valid ? cmd.velocity.z() : nan});
     }

@@ -1,0 +1,55 @@
+{
+  "contract_sha256": "eb046e485f1365cfd8b6e906935c9a5938067512a3ff15c26f47a6b9748ff4a1",
+  "regular_training": {
+    "matched": 1909,
+    "no_snapshot": 726,
+    "seen": 1183,
+    "revised": 1183,
+    "locked_on_first_tick": 689,
+    "wrong_first": 35,
+    "wrong_first_locked_correct": 6,
+    "locked_wrong": 30,
+    "wrong_first_later_correct_if_unlocked": 34,
+    "wrong_first_final_correct_if_unlocked": 34,
+    "far_left_matched": 0,
+    "far_left_seen": 0,
+    "far_right_matched": 83,
+    "far_right_seen": 55,
+    "first_lead_median_s": 0.6512866167716416,
+    "first_correct_lead_if_unlocked_median_s": 0.29369449877893433,
+    "true_y_range_m": [
+      -0.9004145444356865,
+      0.4592601857721006
+    ]
+  },
+  "heldout": {
+    "matched": 724,
+    "no_snapshot": 271,
+    "seen": 453,
+    "revised": 452,
+    "locked_on_first_tick": 274,
+    "wrong_first": 16,
+    "wrong_first_locked_correct": 1,
+    "locked_wrong": 17,
+    "wrong_first_later_correct_if_unlocked": 16,
+    "wrong_first_final_correct_if_unlocked": 16,
+    "far_left_matched": 0,
+    "far_left_seen": 0,
+    "far_right_matched": 34,
+    "far_right_seen": 23,
+    "first_lead_median_s": 0.6369738664224881,
+    "first_correct_lead_if_unlocked_median_s": 0.389033269844126,
+    "true_y_range_m": [
+      -0.8971943637048819,
+      0.45455321692919043
+    ]
+  },
+  "return_spin_ablation": {
+    "sampled_training_flights": 48,
+    "flights_with_paired_commands": 32,
+    "paired_commands": 917,
+    "speed_vector_difference_over_0p01_mps": 860,
+    "speed_vector_difference_median_mps": 0.41123151540048963,
+    "speed_vector_difference_p90_mps": 0.5727432986001997
+  }
+}

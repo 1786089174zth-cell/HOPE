@@ -12,9 +12,11 @@ static void require(bool ok, const char* reason) {
 int main(int argc, char** argv) {
   require(argc == 2 || argc == 3 || argc == 5, "expected a dual-stream policy directory");
   const std::string dir = argv[1];
+  const bool mixed_stream = argc == 3 && std::string(argv[2]) == "mixed-stream";
   PpPolicyConfig cfg;
   cfg.planner_mode = cfg.policy_native = cfg.single_swing = true;
-  cfg.shared_session_home = cfg.gate3_force_every_flight = cfg.gate3_qdes_audit_only = true;
+  cfg.shared_session_home = cfg.gate3_qdes_audit_only = true;
+  cfg.gate3_force_every_flight = argc != 5 && !mixed_stream;
   cfg.level = 0;
   cfg.loc_mode = LocMode::kExternalBase;
   cfg.deploy_cfg_path = dir + "/params/deploy.yaml";
@@ -74,10 +76,23 @@ int main(int argc, char** argv) {
     step();
     packet(4, -.01, 1.8, .89);
     const auto locked = step();
-    require(runner.last_obs_unsafe()[81] == 1., "clear consecutive revisions did not lock hand");
+    require(runner.last_obs_unsafe()[81] == (mixed_stream ? 6. : 1.), "clear consecutive revisions did not lock expected stroke");
     packet(5, -.40, 2., .86);
     require(std::abs(step()[1]-locked[1]) < 1e-5, "cross-side packet escaped lock");
-    std::cout << "CAUSAL_STREAM_PASS\n";
+    if (mixed_stream) {
+      packet(6, .03, 2., .82);
+      const auto revised = step();
+      require(std::abs(revised[1]-locked[1]-.04) < 1e-5 && std::abs(revised[3]-locked[3]-.2) < 1e-5 &&
+              revised[6] < locked[6] && runner.last_obs_unsafe()[81] == 6., "locked same-side correction missing");
+      packet(6, .08, 2.1, .76);
+      require(std::abs(step()[1]-revised[1]) < 1e-5, "duplicate revision changed actor target");
+      while (runner.last_obs_unsafe()[109] > .035 && tick < 100) step();
+      require(runner.last_obs_unsafe()[109] <= .035, "did not reach freeze window");
+      packet(7, .07, 2.1, .08);
+      const auto frozen = step();
+      require(std::abs(frozen[1]-revised[1]) < 1e-5 && std::abs(frozen[3]-revised[3]) < 1e-5, "freeze failed");
+    }
+    std::cout << (mixed_stream ? "MIXED_STREAM_PASS\n" : "CAUSAL_STREAM_PASS\n");
     return 0;
   }
   packet(1, .02, 1.8, .35);

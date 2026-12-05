@@ -126,4 +126,8 @@ For the full recorded-clip and direct-bank evaluations, supply the data listed i
 
 `python tools/real/audit_ft48.py --verify-main` 查询官方 main 当前提交、读取其 FT48 配置，并核对本地题库的 Git blob。`python evaluate.py CHECKPOINT suite=ft48` 评估留出的教授原题，`suite=stream` 评估留出的因果回放。日志分别统计边缘（y < −0.80 或 y ≥ +0.50 m）、中央和因果来球的尝试、触球及合法回球数。辅助示范可用 `tools/real/build_mixed_six.py NOHOPE_CHECKOUT` 重建，来源版本为 `e5e55fa`。
 
+六动作配方在 24 GB RTX 4090 上使用 eager 更新。6,144 个环境、640 步缓冲和原批量开启 CUDA Graph 时，第 4 次策略更新会在捕获时耗尽显存。
+
+`python tools/real/audit_six_stream.py` 统计到达策略的首包、修正和锁手结果。加上 `--spin-binary /path/to/commit_replay` 可在同一批训练轨迹上对照部署端的回球旋转修正。当前标定下，724 个留出球中 453 个收到首包，16 个首包判错手，其中 1 个最终锁对。审计中的解锁回放只测后续预测是否转到正确侧；接球与落台仍需在配对仿真中评分。[六动作连续回放审计](../../research/return_planner/dual_causal/six_stream_audit.json)
+
 [教授 FT48 训练配置](https://github.com/hitchopen/HOPE/blob/d24baa0fb939e1b5c3f4669544dbb208135482c2/hope_training/supermimic_hope/configs/ft48_137000.json) · [nohope 动作改动](https://github.com/1786089174zth-cell/nohope/commit/e5e55fae35caa6072d4d4b7a1842583bf8c08926) · [原题库审计](../whole_body_tracking/assets/mixed_six_ft48/ft48_audit.json) · [逐格样本数](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.csv) · [平面覆盖图](../whole_body_tracking/assets/mixed_six_ft48/plane_coverage.png)

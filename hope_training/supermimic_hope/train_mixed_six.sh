@@ -9,8 +9,9 @@ for arg in "$@"; do
   esac
 done
 source ../../docs/worklog/evidence/supermimic-4090-a050-s17-35866/code/recipe.sh
+# The full six-stroke replay and both learner graphs exceed the 24 GB training GPU together.
 exec "${SUPERMIMIC_PYTHON:-python3}" -u train.py "${supermimic_args[@]}" \
-  run_name=mixed_six_ft48_s17 max_iterations=35866 actor_architecture=dual_body_mlp_causal_v2 \
+  run_name=mixed_six_ft48_s17 max_iterations=35866 capture=false actor_architecture=dual_body_mlp_causal_v2 \
   task.assets=assets/mixed_six_ft48 task.causal_stream_probability=0.4 task.planner_replay_split=train \
   'task.minimum_lead=[0.5,0.6,0.86,0.64,0.86,0.74]' 'task.complete_lead=[0.58,0.72,0.86,0.96,0.86,0.74]' \
   'task.short_notice_probability=[0,0,0,0,0,0]' task.target_jitter_pos=0 task.target_jitter_vel=0 \

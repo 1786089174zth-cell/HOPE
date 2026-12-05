@@ -37,7 +37,7 @@ def build(binary=BINARY):
     names = ["batch_physics_estimator", "spin_estimator", "trajectory_predictor", "racket_target_planner", "incoming_trajectory",
              "adaptive_flight_commit", "post_net_one_shot"]
     sources = [planner/"src"/f"{n}.cpp" for n in names]
-    deps = [source, *sources, *(planner/"include/hope_planner_cpp").glob("*.hpp")]
+    deps = [source, *sources, *(planner/"include/hope_planner_cpp").rglob("*.hpp")]
     if binary.exists() and binary.stat().st_mtime >= max(p.stat().st_mtime for p in deps):
         return
     binary.parent.mkdir(parents=True, exist_ok=True)
