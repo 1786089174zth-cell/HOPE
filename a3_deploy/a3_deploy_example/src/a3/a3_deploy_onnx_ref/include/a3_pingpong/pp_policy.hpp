@@ -2568,15 +2568,28 @@ class PpPolicy {
         if (causal_pose_ < 0) causal_pose_ = onnx_.causal_pose(st.q);
         causal_locked_ = causal_immediate_ || causal_clear_count_ >= onnx_.causal_clear_packets() ||
             tg.time_to_strike <= onnx_.causal_lock_lead(y, causal_pose_) + 1e-8;
-        if (causal_locked_) causal_style_code_ = onnx_.stroke_code(y);
+        if (causal_locked_ && !onnx_.staged_six()) causal_style_code_ = onnx_.stroke_code(y);
         if (causal_locked_)
           std::fprintf(stderr,"[pp hand lock] tick=%llu flight=%llu side=%d tts=%.3f y=%.3f radius=%.3f\n",
                        static_cast<unsigned long long>(tick_idx),
                        static_cast<unsigned long long>(planner_frozen_flight_id_), causal_last_sign_,
                        tg.time_to_strike, y, causal_radius_);
       }
+      if (active && onnx_.staged_six() && causal_locked_ && causal_style_code_ == 0) {
+        const double y = planner_frozen_pos_w_.y() - station_session_origin_w_.y();
+        if (causal_immediate_ || causal_style_clear_count_ >= onnx_.style_clear_packets() ||
+            tg.time_to_strike <= onnx_.style_switch_lead(y, causal_radius_, causal_pose_) + 1e-8) {
+          causal_style_code_ = causal_candidate_style_;
+          std::fprintf(stderr, "[pp stroke lock] tick=%llu flight=%llu side=%d stroke=%d tts=%.3f y=%.3f radius=%.3f\n",
+                       static_cast<unsigned long long>(tick_idx),
+                       static_cast<unsigned long long>(planner_frozen_flight_id_), causal_last_sign_,
+                       causal_style_code_, tg.time_to_strike, y, causal_radius_);
+        }
+      }
       obs[76] = active ? causal_radius_ : 0.0;
       obs[81] = active && causal_locked_ ? causal_style_code_ : 0.0;
+      if (active && onnx_.staged_six() && causal_locked_ && causal_style_code_ == 0)
+        obs[81] = causal_last_sign_ > 0 ? -1.0 : -2.0;
       if (!active && !natural_recovery_active_.load() && station_session_origin_set_) {
         obs.segment<3>(103) = Vec3(station_session_origin_w_.x()+0.465, station_session_origin_w_.y()-0.5975, 1.11)-st.base_pos_w;
         obs.segment<3>(106) = Vec3(1.925, 0., 0.65);
@@ -4358,6 +4371,9 @@ class PpPolicy {
       causal_locked_ = false;
       causal_pose_ = -1;
       causal_clear_count_ = 0;
+      causal_style_clear_count_ = 0;
+      causal_candidate_style_ = 0;
+      causal_style_code_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
     }
@@ -5682,6 +5698,9 @@ class PpPolicy {
       causal_locked_ = false;
       causal_pose_ = -1;
       causal_clear_count_ = 0;
+      causal_style_clear_count_ = 0;
+      causal_candidate_style_ = 0;
+      causal_style_code_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
     }
@@ -5768,6 +5787,12 @@ class PpPolicy {
     const bool clear = std::abs(y - onnx_.causal_split()) > causal_radius_;
     causal_clear_count_ = clear ? (side == causal_last_sign_ ? causal_clear_count_+1 : 1) : 0;
     causal_last_sign_ = side;
+    if (onnx_.staged_six()) {
+      const int style = onnx_.stroke_code(y);
+      causal_style_clear_count_ = onnx_.style_clear(y, causal_radius_)
+          ? (style == causal_candidate_style_ ? causal_style_clear_count_ + 1 : 1) : 0;
+      causal_candidate_style_ = style;
+    }
   }
 
   void StreamTargetStep_(std::uint64_t tick_idx) {
@@ -5876,7 +5901,7 @@ class PpPolicy {
   std::uint64_t planner_stream_revisions_ = 0;
   double causal_radius_ = 0.;
   int causal_clear_count_ = 0, causal_last_sign_ = 0;
-  int causal_style_code_ = 0;
+  int causal_style_code_ = 0, causal_candidate_style_ = 0, causal_style_clear_count_ = 0;
   int causal_pose_ = -1;
   bool causal_locked_ = false;
   bool causal_first_only_ = std::getenv("HOPE_CAUSAL_FIRST_ONLY") &&

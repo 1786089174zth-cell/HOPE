@@ -25,6 +25,22 @@ CUTS = (-0.58, -0.44, -0.275, -0.12, 0.10)
 LANES = (4, 2, 0, 1, 5, 3)
 
 
+def side_preparation(clips, hold):
+    """Public FH/BH preparation shared by three strokes, with feet and base at ready."""
+    from .task import RIGHT_ARM
+    import torch
+
+    ref = hold.expand(2, clips.shape[1], -1).clone()
+    # Use the common backswing only. Waiting for a style must never initiate a full swing.
+    frames = torch.arange(clips.shape[1], device=clips.device).clamp_max(45)
+    joints = [2, 5, 8, *RIGHT_ARM]
+    for hand in range(2):
+        source = clips[hand::2].mean(0)[frames]
+        ref[hand, :, [13 + j for j in joints]] = source[:, [13 + j for j in joints]]
+        ref[hand, :45, [44 + j for j in joints]] = source[:45, [44 + j for j in joints]]
+    return ref
+
+
 def styles(y):
     return np.take(LANES, np.searchsorted(CUTS, y, side="left"))
 
@@ -41,7 +57,7 @@ def flight_archive(name):
     return np.load(path)
 
 
-def load_bank(split):
+def load_bank(split, revised=False):
     """Keep source row IDs and the unmodified public FT48 tuple. Replay IDs occupy a separate namespace."""
     manifest = json.loads((ASSETS / "manifest.json").read_text())
     if sha(FT48) != FT48_SHA or sha(ASSETS / "teachers.npz") != manifest["teachers_sha256"]:
@@ -98,4 +114,24 @@ def load_bank(split):
             raise ValueError("Reference belongs to another stroke")
         adapter["delta_q"][ix], adapter["delta_dq"][ix] = t["delta_q"][use], t["delta_dq"][use]
         reference[ix] = True
+    if revised:
+        extra = ASSETS / "stream_teachers_v2.npz"
+        contract = json.loads((ASSETS / "contract_v2.json").read_text())
+        if sha(extra) != contract["stream_teacher_sha256"]:
+            raise ValueError("Continuous-flight teacher set differs from the calibrated recipe")
+        adapter["waist"] = np.zeros((len(raw), 3), np.float32)
+        with np.load(extra) as t:
+            use = np.isin(t["raw"], raw)
+            ix = np.searchsorted(raw, t["raw"][use])
+            if not np.array_equal(family[ix], t["family"][use]) or np.any(ix < len(prof)):
+                raise ValueError("Native teacher has the wrong flight or stroke")
+            for key in ("delta_q", "delta_dq", "waist"):
+                adapter[key][ix] = t[key][use]
+            reference[ix] = True
+        checks = ASSETS / "teacher_checks_v2.npz"
+        if sha(checks) != contract["teacher_checks_sha256"]:
+            raise ValueError("Six-stroke physical teacher checks differ from the calibrated recipe")
+        with np.load(checks) as t:
+            passed = t["mesh_legal"] & t["swept_legal"]
+            reference &= np.isin(raw, t["raw"][passed])
     return bank, adapter, raw, reference, len(prof), offset

@@ -16,7 +16,7 @@ from supermimic_hope.core.task import FourStrokeTask, TaskCfg, STRIKE_FRAME
 
 
 @torch.no_grad()
-def run(output):
+def run(output, style_switch=False):
     dev = "cuda:0"
     n = 6 * 3 * 32
     sim = WarpSim(n, dev, SimCfg(), seed=17)
@@ -50,6 +50,7 @@ def run(output):
     initial[:, [13 + i for i in joints]] = refs[pose][:, [13 + i for i in joints]]
     anchors = refs[:, [13 + i for i in joints]].cpu().tolist()
     rows = []
+    side_ready = six.side_preparation(task.clip, task.hold_ref) if style_switch else None
     for lead in (0.90, 0.80, 0.70, 0.60, 0.50, 0.44, 0.38, 0.32, 0.26, 0.20, 0.14):
         sim.set_state(ids, initial)
         steps = round(lead / task.dt)
@@ -67,6 +68,11 @@ def run(output):
             ) * 0.5
             ready = neutral.expand(n, -1).clone()
             ready[:, joints] = initial[:, [13 + j for j in joints]]
+            if style_switch and tick * task.dt >= .30:
+                # The hand has a common preparation from 0.60 s out, independent of the eventual stroke.
+                frame = STRIKE_FRAME - total + tick + 1
+                prepared = side_ready[style % 2, frame]
+                ready = prepared[:, 13:44] + sim.kd / sim.kp.clamp_min(1e-5) * prepared[:, 44:]
             weight = max(0.0, min(1.0, (tick + 1 - total + steps) / 4))
             qdes = torch.lerp(ready, qdes, weight)
             sim.step(qdes.clamp(task.soft_lo, task.soft_hi))
@@ -132,6 +138,9 @@ def run(output):
         leads.append(line)
     result = dict(pose_joints=joints, pose_anchors=anchors, pose_lock_lead_s=leads)
     (output / "motor_calibration.json").write_text(json.dumps(result, indent=2) + "\n")
+    if style_switch:
+        (output / "style_switch_leads.json").write_text(json.dumps(leads, indent=2) + "\n")
+        return
     contract_path = six.ASSETS / "contract.json"
     contract = json.loads(contract_path.read_text())
     # Estimate uncertainty only on regular training launches. Give each flight one
@@ -176,4 +185,6 @@ def run(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument("--style-switch", action="store_true")
+    args = parser.parse_args()
+    run(args.output, args.style_switch)

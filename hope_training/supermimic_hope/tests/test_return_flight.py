@@ -159,3 +159,43 @@ def test_graph_replay_follows_the_new_contact_mask_and_clears_miss_gradients():
             if mask.any():
                 assert torch.count_nonzero(outputs[2][mask]) > 0
     torch.cuda.current_stream().wait_stream(stream)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_revised_window_credits_first_real_contact_and_shapes_a_miss(device):
+    cfg = task.TaskCfg(mixed_six_revised=True)
+    b, t = 3, 6
+    ball = torch.tensor([.58, -.31, 1.23], device=device).expand(b, t, 3)
+    aim = torch.tensor([2.55, -.34], device=device).expand(b, t, 2)
+    n = torch.tensor([1., 0., 0.], device=device).expand_as(ball)
+    v = 2 * n
+    zero = torch.zeros(b, t, device=device)
+    # The second flight starts in the middle of the imagined window.
+    serial = zero.long()
+    serial[:, 4:] = 1
+    prior = zero.clone()
+    prior[1, 1] = 1
+    tape = dict(tpos=ball, vin=-2*n, spin=torch.zeros_like(ball), tts=zero, flight_serial=serial,
+                return_aim=aim, prior_contact=prior, in_hold=zero, goal_visible=zero+1)
+    offset = torch.tensor([0., 0., .40], device=device, requires_grad=True)
+    shift = torch.stack((offset*0, offset, offset*0), -1)[:, None]
+    poses = torch.stack((ball-.055*n+shift, v, n, ball+shift, v, n), dim=2)
+    win = list(poses[:, 1:].unbind(1))
+    env = SimpleNamespace(dt=.02, cfg=cfg)
+    actual = task.FourStrokeTask.window_contact_reward(env, win, tape)
+    seen = prior[:, 1].bool()
+    expected = []
+    for j, pose in enumerate(win, 1):
+        if j > 1:
+            seen = seen & (serial[:, j] == serial[:, j-1])
+        rack = pose.unbind(1)
+        hit, legal, xy, gap = task.contacted_return(ball[:, j], -2*n[:, j], tape["spin"][:, j],
+            zero[:, j], rack[:3], rack[3:], .02, physical_details=True)
+        reward = task.physical_strike_terms(cfg, hit & ~seen, legal, xy, aim[:, j], gap, zero[:, j], ~seen)
+        assert not hit[2] and reward["landing"][2] == 0 and reward["causal_return"][2] == 0
+        expected.append(.02 * sum(reward.values()))
+        seen = seen | hit
+    torch.testing.assert_close(actual, torch.stack(expected))
+    assert actual[0, 0] > 0 and actual[0, 1] == 0 and actual[1, 0] == 0 and actual[3, 1] > 0
+    grad = torch.autograd.grad(actual.sum(), offset)[0]
+    assert torch.isfinite(grad).all() and grad[2] < 0

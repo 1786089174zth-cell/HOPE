@@ -247,7 +247,7 @@ class PolicyLearner:
         reward_options = {}
         if by_body:
             reward_options["body_joints"] = (self.actor.net.upper_joints, self.actor.net.lower_joints)
-        contact_window = [] if "physical_question" in b["tape"] and task.cfg.causal_return_weight else None
+        contact_window = [] if "physical_question" in b["tape"] and (task.cfg.causal_return_weight or task.cfg.mixed_six_revised) else None
         if contact_window is not None:
             reward_options["contact_window"] = contact_window
         survival = torch.ones_like(ret)

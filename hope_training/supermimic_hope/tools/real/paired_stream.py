@@ -44,7 +44,8 @@ def run(args):
         ("first_only", "delayed", True),
     ):
         modes[mode] = CausalBank(
-            "heldout", variant, first, task.raw_bank_rows, cfg.device, task.dt, STRIKE_FRAME, mixed_offset=task.mixed_offset
+            "heldout", variant, first, task.raw_bank_rows, cfg.device, task.dt, STRIKE_FRAME,
+            mixed_offset=task.mixed_offset, revised=cfg.task.mixed_six_revised
         )
         np.testing.assert_array_equal(base.raw_rows, modes[mode].raw_rows)
     rng = np.random.default_rng(args.seed)
@@ -121,6 +122,7 @@ def run(args):
             first_sides = bank.first_side[idx][:n].cpu().numpy()
             for j, row in enumerate(group):
                 locks = np.flatnonzero(packets[j, :, 8])
+                style_locks = np.flatnonzero(packets[j, :, 10]) if task.mixed_six else []
                 first = np.flatnonzero(packets[j, :, 9])
                 lock = int(packets[j, 0, 8])
                 out.append(
@@ -131,6 +133,9 @@ def run(args):
                         initial_side=int(first_sides[j]),
                         true_side=int(signs[j]),
                         locked_side=lock,
+                        **(dict(locked_stroke=int(packets[j, 0, 10]),
+                                style_lock_lead_s=max(style_locks) * task.dt if len(style_locks) else None)
+                           if task.mixed_six else {}),
                         first_lead_s=max(first) * task.dt if len(first) else None,
                         lock_lead_s=max(locks) * task.dt if len(locks) else None,
                         late_swing_proxy=int(

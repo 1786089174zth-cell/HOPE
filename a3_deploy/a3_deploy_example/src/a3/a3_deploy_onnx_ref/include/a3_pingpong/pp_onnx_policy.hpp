@@ -89,7 +89,8 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    mixed_six_ = architecture == "dual_body_mlp_causal_six_v1";
+    staged_six_ = architecture == "dual_body_mlp_causal_six_v2";
+    mixed_six_ = staged_six_ || architecture == "dual_body_mlp_causal_six_v1";
     causal_stream_ = mixed_six_ || architecture == "dual_body_mlp_causal_v2";
     if (causal_stream_) {
       causal_radius_ = ToVec(LookupMeta(md, alloc, "causal_radius_m"));
@@ -115,6 +116,13 @@ class PpOnnxPolicy {
           for (const double j : pose_joints_)
             if (!std::isfinite(j) || j < 0 || j >= 31 || std::floor(j) != j)
               throw std::runtime_error("Invalid preparation posture joint");
+        }
+        if (staged_six_) {
+          style_switch_leads_ = ToVec(LookupMeta(md, alloc, "causal_style_switch_lead_s"));
+          style_clear_ = std::stoi(LookupMeta(md, alloc, "causal_style_clear_packets"));
+          if (pose_leads_.size() != 18 || style_switch_leads_.size() != 18 || !style_switch_leads_.allFinite() ||
+              style_switch_leads_.minCoeff() <= 0 || style_clear_ < 1)
+            throw std::runtime_error("Invalid two-stage six-stroke calibration");
         }
         if (style_cuts_.size()!=5 || style_lanes_.size()!=6 || style_leads_.size()!=6 ||
             !style_cuts_.allFinite() || !style_leads_.allFinite() || style_leads_.minCoeff()<=0 ||
@@ -3484,6 +3492,23 @@ class PpOnnxPolicy {
   double causal_split() const { return causal_bounds_[1]; }
   int causal_clear_packets() const { return causal_clear_; }
   bool mixed_six() const { return mixed_six_; }
+  bool staged_six() const { return staged_six_; }
+  int style_clear_packets() const { return style_clear_; }
+  bool style_clear(double y, double radius) const {
+    return (style_cuts_.array() - y).abs().minCoeff() > radius;
+  }
+  double style_switch_lead(double y, double radius, int pose) const {
+    const auto cuts = style_cuts_.data();
+    const int low = std::lower_bound(cuts, cuts + 5, y - radius) - cuts;
+    const int high = std::lower_bound(cuts, cuts + 5, y + radius) - cuts;
+    const int side = (stroke_code(y) - 1) % 2;
+    double lead = 0.;
+    for (int i = low; i <= high; ++i) {
+      const int family = static_cast<int>(style_lanes_[i]);
+      if (family % 2 == side) lead = std::max(lead, style_switch_leads_[pose * 6 + family]);
+    }
+    return lead;
+  }
   int stroke_code(double y) const {
     if (!mixed_six_) return 1;
     const auto lane = std::lower_bound(style_cuts_.data(), style_cuts_.data()+5, y) - style_cuts_.data();
@@ -3895,7 +3920,9 @@ class PpOnnxPolicy {
   bool dual_planner_stream_ = false, causal_stream_ = false;
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
-  bool mixed_six_ = false;
+  bool mixed_six_ = false, staged_six_ = false;
+  Eigen::VectorXd style_switch_leads_;
+  int style_clear_ = 0;
   Eigen::VectorXd style_cuts_, style_lanes_, style_leads_;
   Eigen::VectorXd causal_near_lead_;
   double causal_near_width_ = 0.;

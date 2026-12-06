@@ -213,6 +213,7 @@ class Trainer:
             writer = SummaryWriter(str(out / "tensorboard"))
         except Exception:  # noqa: BLE001 -- logging to metrics.jsonl still works
             pass
+        self.task.set_training_iteration(self.iteration)
         if self.steps == 0 and not stop_request.is_file():
             self.collect(cfg.warmup_steps)
         debt = 0.0
@@ -220,6 +221,7 @@ class Trainer:
         with (out / "metrics.jsonl").open("a") as log:
             while self.iteration < cfg.max_iterations and not stop_request.is_file():
                 it = self.iteration
+                self.task.set_training_iteration(it)
                 lr = cosine_lr(cfg.learn.lr, it, cfg.lr_decay_iters)
                 self.pi.set_lr(lr, self.wm)
                 debt += 1.0 / cfg.utd
@@ -312,6 +314,10 @@ class Trainer:
         saved_arch = payload.get("config", {}).get("actor_architecture", "single")
         if saved_arch != self.cfg.actor_architecture:
             raise ValueError(f"Checkpoint actor is {saved_arch!r}, configured actor is {self.cfg.actor_architecture!r}")
+        previous_task = payload.get("config", {}).get("task", {})
+        if previous_task.get("mixed_six_revised", False) or self.cfg.task.mixed_six_revised:
+            if previous_task.get("causal_contract_sha256") != self.cfg.task.causal_contract_sha256:
+                raise ValueError("Cannot resume a six-stroke actor with a different packet or teacher contract")
         self.actor.load_state_dict(payload["actor"])
         self.actor_ema.load_state_dict(payload.get("actor_ema", payload["actor"]))
         # A simulator with more context than the checkpoint's (SimCfg.actuator_fit appends one entry): the context

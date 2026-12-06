@@ -169,16 +169,21 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         updated["supermimic_planner_stream"] = "1" if stream else "0"
         if causal:
             import json
-            from supermimic_hope.core.causal_stream import DATA, contract_sha256
+            from supermimic_hope.core.causal_stream import DATA, contract_file, contract_sha256
             from supermimic_hope.core import mixed_six
             mixed = config["task"]["assets"] == "assets/mixed_six_ft48"
             directory = mixed_six.ASSETS if mixed else DATA
-            if config["task"].get("causal_contract_sha256") != contract_sha256(directory):
+            revised = config["task"].get("mixed_six_revised", False)
+            if config["task"].get("causal_contract_sha256") != contract_sha256(directory, revised):
                 raise ValueError("Causal bundle calibration differs from training")
-            contract = json.loads((directory / "contract.json").read_text())
+            contract = json.loads(contract_file(directory, revised).read_text())
             updated["supermimic_actor_architecture"] = architecture
             if mixed:
                 updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v1"
+                if revised:
+                    updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v2"
+                    updated["causal_style_clear_packets"] = str(contract["style_clear_packets"])
+                    updated["causal_style_switch_lead_s"] = ",".join(map(str, np.ravel(contract["style_switch_lead_s"])))
                 updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"
                 updated["supermimic_stroke_reference_sha256"] = config["task"]["motion_manifest_sha256"]
                 updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA

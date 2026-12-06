@@ -17,9 +17,10 @@ def audit(split, contract):
     observe_both = {**contract, "clear_packets": 1000, "style_lock_lead_s": [0.0] * 6}
     observe_both.pop("pose_lock_lead_s", None)
     lead, correction_lead = [], []
+    style_leads = []
     counts = dict.fromkeys((
         "matched", "no_snapshot", "seen", "revised", "locked_on_first_tick",
-        "wrong_first", "wrong_first_locked_correct", "locked_wrong",
+        "wrong_first", "wrong_first_locked_correct", "locked_wrong", "style_locked", "correct_style", "hand_before_style",
         "wrong_first_later_correct_if_unlocked", "wrong_first_final_correct_if_unlocked",
         "far_left_matched", "far_left_seen", "far_right_matched", "far_right_seen",
     ), 0)
@@ -52,6 +53,13 @@ def audit(split, contract):
             counts["revised"] += int(np.any(np.abs(np.diff(seen[:, :7], axis=0)) > 1e-6))
             counts["locked_on_first_tick"] += int(seen[0, 8] != 0)
             locked = seen[-1, 8]
+            style = int(seen[-1, 10])
+            if style:
+                counts["style_locked"] += 1
+                counts["correct_style"] += int(style == mixed_six.styles(y) + 1)
+                style_tick = np.flatnonzero(seq[:,10])[0]
+                counts["hand_before_style"] += int(np.flatnonzero(seq[:,8])[0] < style_tick)
+                style_leads.append(strike - style_tick * .02)
             counts["locked_wrong"] += int(locked != 0 and (locked > 0) != correct_fh)
             if (seen[0, 1] <= contract["split_y"]) == correct_fh:
                 continue
@@ -65,6 +73,7 @@ def audit(split, contract):
             counts["wrong_first_final_correct_if_unlocked"] += int((watch[-1, 1] <= contract["split_y"]) == correct_fh)
     return {
         **counts,
+        "stroke_lock_lead_median_s": float(np.median(style_leads)) if style_leads else None,
         "first_lead_median_s": float(np.median(lead)) if lead else None,
         "first_correct_lead_if_unlocked_median_s": float(np.median(correction_lead)) if correction_lead else None,
         "true_y_range_m": [float(ys.min()), float(ys.max())],
@@ -98,8 +107,9 @@ def compare_spin(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spin-binary", type=Path, help="Also compare racket solves using this native replay binary")
+    parser.add_argument("--legacy", action="store_true", help="Score the original single lock six-stroke contract")
     args = parser.parse_args()
-    contract_path = mixed_six.ASSETS / "contract.json"
+    contract_path = mixed_six.ASSETS / ("contract.json" if args.legacy else "contract_v2.json")
     config = json.loads(contract_path.read_text())
     result = {
         "contract_sha256": mixed_six.sha(contract_path),

@@ -13,8 +13,12 @@ DATA = a3.REPO / "research/return_planner/dual_causal"
 RADIUS_SLOT, LOCK_SLOT = (65 + i for i in a3.PASSIVE)
 
 
-def contract_sha256(data=DATA):
-    return hashlib.sha256((data / "contract.json").read_bytes()).hexdigest()
+def contract_file(data, revised=False):
+    return data / ("contract_v2.json" if revised else "contract.json")
+
+
+def contract_sha256(data=DATA, revised=False):
+    return hashlib.sha256(contract_file(data, revised).read_bytes()).hexdigest()
 
 
 def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0):
@@ -23,6 +27,9 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     Columns: xyz, requested velocity, estimated strike timestamp, radius, lock sign, visible.
     """
     six = "style_cuts" in cfg
+    two_stage = "style_switch_lead_s" in cfg
+    style_count, candidate = 0, -1
+    cuts = np.asarray(cfg.get("style_cuts", []))
     out = np.zeros((ticks, 11 if six else 10), np.float32)
     arrivals = np.ceil((events[:, 0] + cfg["transport_s"] + cfg["solve_s"]) / dt - 1e-8).astype(int)
     packet = np.zeros(out.shape[1])
@@ -56,6 +63,11 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 clear = abs(y - cfg["split_y"]) > radius
                 confident = ((confident if side == last_side else 0) + 1) if clear else 0
                 last_side = side
+                if two_stage:
+                    style = cfg["style_lanes"][np.searchsorted(cuts, y)]
+                    clear_style = np.min(abs(cuts - y)) > radius
+                    style_count = (1 + (style_count if candidate == style else 0)) if clear_style else 0
+                    candidate = style
         cursor = end
         if packet[9] and not packet[8]:
             y = packet[1]
@@ -68,14 +80,21 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 deadline = deadlines[pose][style] if deadlines else cfg["style_lock_lead_s"][style]
             if immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8:
                 packet[8] = last_side
-                if six:
+                if six and not two_stage:
                     packet[10] = style + 1
+        if two_stage and packet[8] and not packet[10]:
+            y, radius = packet[1], packet[7]
+            lo, hi = np.searchsorted(cuts, [y - radius, y + radius])
+            possible = [f for f in cfg["style_lanes"][lo:hi+1] if f % 2 == candidate % 2]
+            deadline = max(cfg["style_switch_lead_s"][pose][f] for f in possible)
+            if immediate or style_count >= cfg["style_clear_packets"] or packet[6] - now <= deadline + 1e-8:
+                packet[10] = candidate + 1
         out[tick] = packet
     return out
 
 
 class CausalBank:
-    def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None):
+    def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None, revised=False):
         if split not in ("train", "heldout") or mode not in ("delayed", "immediate", "late"):
             raise ValueError("Unknown causal replay split or timing mode")
         if split == "train" and mode == "late":
@@ -83,7 +102,7 @@ class CausalBank:
         name = "heldout_late" if mode == "late" else split
         from . import mixed_six
         mixed = mixed_offset is not None
-        cfg = json.loads(((mixed_six.ASSETS if mixed else DATA) / "contract.json").read_text())
+        cfg = json.loads(contract_file(mixed_six.ASSETS if mixed else DATA, revised).read_text())
         pose_count = len(cfg.get("pose_lock_lead_s", [None]))
         pose_tables = [[] for _ in range(pose_count)]
         pose_locks = [[] for _ in range(pose_count)]
@@ -153,6 +172,10 @@ class CausalBank:
             self.pose_tables = torch.tensor(np.asarray(pose_tables), device=device)
             self.pose_lock_leads = torch.tensor(pose_locks, dtype=torch.float32, device=device)
             self.tables = self.pose_tables[0]
+            if revised:
+                ticks = torch.arange(strike_frame + 1, device=device)
+                first_style = torch.where(self.pose_tables[...,10] > 0, ticks, -1).amax(-1)
+                self.style_leads = torch.where(first_style >= 0, first_style * dt + self.contact_offset, 0.)
             self.pose_joints = torch.tensor(cfg["pose_joints"], device=device)
             self.pose_anchors = torch.tensor(cfg["pose_anchors"], dtype=torch.float32, device=device)
         else:
