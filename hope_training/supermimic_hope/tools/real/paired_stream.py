@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools/supergate"))
 from check_window_landing import score
 from evaluate import from_dict
 from supermimic_hope.core.causal_stream import CausalBank, LOCK_SLOT, RADIUS_SLOT
+from supermimic_hope.core.mixed_six import legal_return_summary
 from supermimic_hope.core.nets import Actor, CAUSAL_ARCH
 from supermimic_hope.core.trainer import FourStrokeTask, TrainCfg, WarpSim
 from supermimic_hope.core.task import STRIKE_FRAME
@@ -37,6 +38,7 @@ def run(args):
     del payload
     # Retain the actual bank-row order across modes, including flights without any forecast.
     base = task.causal
+    verified = task.heldout_ik_verified[base.rows].cpu().numpy() if task.mixed_six else None
     modes = {"delayed": base}
     for mode, variant, first in (
         ("late", "late", False),
@@ -131,6 +133,7 @@ def run(args):
                         row=int(bank.raw_rows[row]),
                         mode=mode,
                         family=int(family[j]),
+                        **(dict(has_verified_ik=int(verified[row])) if verified is not None else {}),
                         initial_side=int(first_sides[j]),
                         true_side=int(signs[j]),
                         locked_side=lock,
@@ -161,6 +164,13 @@ def run(args):
         print(f"{mode}: legal {sum(r['legal_return'] for r in rows)}/{len(rows)} overall, "
               f"{sum(r['legal_return'] for r in seen)}/{len(seen)} with a public target, "
               f"{len(rows) - len(seen)} without a packet")
+        if verified is not None:
+            subset = [r for r in rows if r["has_verified_ik"]]
+            for label, group in (("all", rows), ("with_verified_ik", subset)):
+                summary = legal_return_summary(len(group), sum(r["legal_return"] for r in group))
+                rate = summary["legal_return_rate"]
+                print(f"  {label}: {summary['legal_returns']}/{summary['attempts']} "
+                      f"({format(rate, '.2%') if rate is not None else 'n/a'})")
 
 
 if __name__ == "__main__":

@@ -315,6 +315,9 @@ class Trainer:
         if saved_arch != self.cfg.actor_architecture:
             raise ValueError(f"Checkpoint actor is {saved_arch!r}, configured actor is {self.cfg.actor_architecture!r}")
         previous_task = payload.get("config", {}).get("task", {})
+        if (self.cfg.task.planner_replay_split == "train"
+                and previous_task.get("mixed_six_ik_sha256", "") != self.cfg.task.mixed_six_ik_sha256):
+            raise ValueError("Cannot resume training with a different six-stroke IK sampling index")
         if previous_task.get("mixed_six_revised", False) or self.cfg.task.mixed_six_revised:
             if previous_task.get("causal_contract_sha256") != self.cfg.task.causal_contract_sha256:
                 raise ValueError("Cannot resume a six-stroke actor with a different packet or teacher contract")

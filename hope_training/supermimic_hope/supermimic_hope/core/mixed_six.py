@@ -52,6 +52,33 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def row_digest(raw):
+    return hashlib.sha256(np.asarray(raw, dtype="<i8").tobytes()).hexdigest()
+
+
+def ik_eligibility(split, raw, expected_sha256=""):
+    """Read the offline IK result in exactly the order of this complete split."""
+    path = ASSETS / "ik_eligibility.npz"
+    digest = sha(path)
+    if expected_sha256 and digest != expected_sha256:
+        raise ValueError("Six-stroke IK eligibility differs from the training recipe")
+    with np.load(path) as index:
+        if (index["contract_sha256"].item() != sha(ASSETS / "contract_v3.json")
+                or index["motion_sha256"].item() != sha(ASSETS / "manifest.json")
+                or index[split + "_rows_sha256"].item() != row_digest(raw)):
+            raise ValueError(f"Six-stroke IK audit does not match the {split} bank")
+        verified = index[split]
+    if verified.dtype != np.bool_ or verified.shape != raw.shape:
+        raise ValueError(f"Invalid six-stroke IK eligibility for {split}")
+    return verified, digest
+
+
+def legal_return_summary(attempts, legal_returns):
+    attempts, legal_returns = int(attempts), int(legal_returns)
+    return dict(attempts=attempts, legal_returns=legal_returns,
+                legal_return_rate=legal_returns / attempts if attempts else None)
+
+
 def flight_archive(name):
     contract = json.loads((ASSETS / "contract.json").read_text())
     path = ARCHIVES / name / "packets.npz"

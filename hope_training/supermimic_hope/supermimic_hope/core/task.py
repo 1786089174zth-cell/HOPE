@@ -448,6 +448,8 @@ class TaskCfg:
     mixed_six_revised: bool = False
     # v3 adds provisional strokes, public face/drive targets and high-forehand demonstrations.
     mixed_six_early_prepare: bool = False
+    # A pinned per-question index restricts the training split to rows with any verified stroke.
+    mixed_six_ik_sha256: str = ""
     ball_proximity: float = 6.0
     stroke_imitation: float = 3.0
     causal_contract_sha256: str = ""
@@ -879,6 +881,8 @@ class FourStrokeTask:
             raise ValueError("Early preparation requires the revised six-stroke task")
         if self.revised and not self.mixed_six:
             raise ValueError("The revised six-stroke contract requires the mixed FT48 assets")
+        if cfg.mixed_six_ik_sha256 and not self.mixed_six:
+            raise ValueError("Six-stroke IK eligibility requires the mixed FT48 assets")
         self.family_names = mixed_six.NAMES if self.mixed_six else FAMILIES
         self.family_count = len(self.family_names)
         if self.mixed_six and (not cfg.causal_stream_probability or cfg.window_adapter or cfg.extra_probability):
@@ -913,9 +917,18 @@ class FourStrokeTask:
         self.short_any = bool(self.short_p.max() > 0)
         # --- question bank ----------------------------------------------------------------
         self.mixed_offset = None
+        train_eligible = None
+        self.heldout_ik_verified = None
         if self.mixed_six:
             bank, adapter, raw, teacher, self.professor_count, self.mixed_offset = mixed_six.load_bank(
                 cfg.planner_replay_split, self.revised, self.early_prepare)
+            if cfg.mixed_six_ik_sha256 or cfg.planner_replay_split == "heldout":
+                verified, self.ik_index_sha256 = mixed_six.ik_eligibility(
+                    cfg.planner_replay_split, raw, cfg.mixed_six_ik_sha256)
+                if cfg.planner_replay_split == "train":
+                    train_eligible = verified
+                else:
+                    self.heldout_ik_verified = torch.as_tensor(verified, device=dev)
             keep = np.arange(len(raw))
             family = adapter["family"]
             pos, lead = bank["target_position_offset"], bank["time_to_strike"]
@@ -959,7 +972,8 @@ class FourStrokeTask:
             self.causal = CausalBank(cfg.planner_replay_split, cfg.causal_lock_mode,
                                      cfg.planner_first_packet_only, self.raw_bank_rows, dev, self.dt, STRIKE_FRAME,
                                      mixed_offset=self.mixed_offset, revised=self.revised, early_prepare=self.early_prepare,
-                                     enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0)
+                                     enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0,
+                                     train_eligible=train_eligible)
             self.causal_id = torch.zeros(N, dtype=torch.long, device=dev)
             self.causal_pose = torch.full_like(self.causal_id, -1)
             self.causal_active = torch.zeros(N, dtype=torch.bool, device=dev)
@@ -1014,11 +1028,13 @@ class FourStrokeTask:
             floor, top = np.flatnonzero((family == f) & low), np.flatnonzero((family == f) & high)
             if self.mixed_six:
                 rows = rows[rows < self.professor_count]
+                if train_eligible is not None:
+                    rows = rows[train_eligible[rows]]
                 taught = rows[teacher[rows]]
                 self.teacher_pools.append(torch.tensor(taught, device=dev))
                 if self.revised and cfg.planner_replay_split == "train":
                     # Only the teacher component is conditioned on a usable public forecast.
-                    # Every regular and revision trace remains in the unrestricted component.
+                    # Eligible traces without a teacher remain available in the other draws.
                     pool = self.causal.pools[f]
                     public = self.causal.pose_tables[:, pool, 0, 10]
                     paired = self.has_teacher[self.causal.rows[pool]] & (public == f + 1).all(dim=0)
@@ -1211,6 +1227,8 @@ class FourStrokeTask:
             self.flight_serial = z(N, dtype=torch.int32)
             self.ball_outcomes = z(N, 3, dtype=torch.bool)  # contact, legal return, already counted
             self._m["mixed_outcomes"] = z(3, 3)
+            if self.heldout_ik_verified is not None:
+                self._m["ik_verified_outcomes"] = z(3)
             if self.revised:
                 self._m["stroke_sources"] = z(12, 5)
                 self._m["landing_samples"] = z(self.family_count)
@@ -2340,6 +2358,9 @@ class FourStrokeTask:
             members = torch.nn.functional.one_hot(group, 3).float() * done[:,None]
             outcomes = torch.cat((torch.ones_like(done[:,None]), self.ball_outcomes[:,:2]),1)
             m["mixed_outcomes"] += members.T @ outcomes.float()
+            if self.heldout_ik_verified is not None:
+                verified_done = done & self.heldout_ik_verified[self.row]
+                m["ik_verified_outcomes"] += (verified_done[:, None] & outcomes).sum(0)
             if self.revised:
                 groups = torch.nn.functional.one_hot(self.family + 6 * self.causal_active.long(), 12).float()
                 # Count physical attempts even if a fall prevents arrival at the strike tick.
@@ -2486,6 +2507,10 @@ class FourStrokeTask:
                 for metric, value in zip(("attempts","contacts","legal_returns"), counts):
                     out[f"{group}/{metric}"] = value
             m["mixed_outcomes"].zero_()
+            if self.heldout_ik_verified is not None:
+                for metric, value in zip(("attempts", "contacts", "legal_returns"), m["ik_verified_outcomes"].clone()):
+                    out[f"ik_verified/{metric}"] = value
+                m["ik_verified_outcomes"].zero_()
         if "causal_counts" in m:
             attempts, seen, wrong, corrected, locked, missed, first_sum, lock_sum = m["causal_counts"].clone()
             out.update({"planner/completed_strikes": attempts, "planner/received": seen,

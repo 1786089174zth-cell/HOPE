@@ -16,6 +16,8 @@ defaults are the earlier pyramidal contact and no handoff, so older numbers stay
 draws only questions above 1.12 m; both are off by default. ``plane=1`` scores only questions on the
 0.58 m deploy plane, ``edge=1`` only those next to the forehand/backhand boundary, ``push=1`` adds the
 training's random pushes (about one per 8 s per robot, up to 0.4 m/s).
+Six-stroke suites (ft48, stream, mixed) report legal returns over all completed shots and
+over the same shots with an offline IK solution. The catalogue sizes count distinct questions.
 """
 
 from __future__ import annotations
@@ -62,6 +64,8 @@ def apply_physics(cfg, opts, contact="pyramidal", handoff=0.0):
 
 def main(argv=None):
     import torch
+    from supermimic_hope.core import mixed_six
+    from supermimic_hope.core.task import WBT
     from supermimic_hope.core.trainer import TrainCfg, Trainer
 
     argv = sys.argv[1:] if argv is None else argv
@@ -69,11 +73,12 @@ def main(argv=None):
     opts = dict(a.split("=", 1) for a in argv[1:])
     payload = torch.load(path, map_location="cpu", weights_only=False)
     cfg = from_dict(TrainCfg, payload["config"])
+    six_strokes = (WBT / cfg.task.assets).resolve() == mixed_six.ASSETS
     if cfg.task.planner_replay_probability or cfg.task.causal_stream_probability:
         cfg.task.planner_replay_split = "heldout"
         cfg.task.planner_first_packet_only = bool(int(opts.get("first_packet_only", "0")))
     if cfg.task.causal_stream_probability:
-        if cfg.task.assets.endswith("/mixed_six_ft48"):
+        if six_strokes:
             suites = {"ft48": 0., "stream": 1., "mixed": cfg.task.causal_stream_probability}
             suite = opts.get("suite", "ft48")
             if suite not in suites:
@@ -121,7 +126,7 @@ def main(argv=None):
     steps = int(opts.get("steps", 3000))
     trainer = Trainer(cfg)
     trainer.load(path)
-    if cfg.task.assets == "assets/mixed_six_ft48":
+    if six_strokes:
         cfg.task.causal_stream_probability = eval_fraction
         trainer.task.reset(torch.arange(cfg.num_envs, device=cfg.device))
         trainer.a_prev.zero_()
@@ -153,7 +158,21 @@ def main(argv=None):
     if cfg.task.causal_stream_probability:
         result["causal_lock_mode"] = cfg.task.causal_lock_mode
         name = name[:-5] + "_" + cfg.task.causal_lock_mode + ".json"
-    if cfg.task.assets == "assets/mixed_six_ft48":
+    if six_strokes:
+        groups = ("ft48_interior", "ft48_edge", "native_stream")
+        valid = trainer.task.heldout_ik_verified
+        if suite == "ft48":
+            valid = valid[:trainer.task.professor_count]
+        elif suite == "stream":
+            valid = valid[trainer.task.professor_count:]
+        result["heldout_question_bank"] = dict(all=valid.numel(), with_verified_ik=int(valid.sum().item()))
+        result["heldout_legal_returns"] = {
+            "all": mixed_six.legal_return_summary(sum(result[f"{g}/attempts"] for g in groups),
+                                                  sum(result[f"{g}/legal_returns"] for g in groups)),
+            "with_verified_ik": mixed_six.legal_return_summary(result["ik_verified/attempts"],
+                                                              result["ik_verified/legal_returns"]),
+        }
+        result["ik_index_sha256"] = trainer.task.ik_index_sha256
         result.update(question_suite=suite, planner_replay_split="heldout")
         name = name[:-5] + "_" + suite + ".json"
     out = Path(opts["out"]) if "out" in opts else path.with_name(name)

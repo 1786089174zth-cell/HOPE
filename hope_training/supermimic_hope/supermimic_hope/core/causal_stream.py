@@ -109,9 +109,11 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
 
 class CausalBank:
     def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None,
-                 revised=False, early_prepare=False):
+                 revised=False, early_prepare=False, train_eligible=None):
         if split not in ("train", "heldout") or mode not in ("delayed", "immediate", "late"):
             raise ValueError("Unknown causal replay split or timing mode")
+        if train_eligible is not None and split != "train":
+            raise ValueError("Held-out flights must keep their complete original sample")
         if split == "train" and mode == "late":
             raise ValueError("Late-packet comparison uses the held-out native archive")
         name = "heldout_late" if mode == "late" else split
@@ -139,6 +141,8 @@ class CausalBank:
                 bank_id = int(np.searchsorted(keep, rows[i]))
                 if bank_id == len(keep) or keep[bank_id] != rows[i]:
                     raise ValueError(f"Causal archive row {rows[i]} outside configured four-stroke bank")
+                if train_eligible is not None and not train_eligible[bank_id]:
+                    continue
                 flight = archive_packets[offsets[i] : offsets[i + 1]]
                 events = flight[flight[:, 13] == 1]
                 seq = timeline(events, cfg, first_only, mode != "delayed", early_prepare=early_prepare)

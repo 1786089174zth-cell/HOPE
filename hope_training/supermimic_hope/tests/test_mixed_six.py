@@ -9,6 +9,57 @@ from supermimic_hope.core import mixed_six
 from supermimic_hope.core.causal_stream import timeline
 
 
+@pytest.mark.parametrize("split", ["train", "heldout"])
+def test_ik_eligibility_requires_the_complete_ordered_source_split(split):
+    _, _, raw, _, _, _ = mixed_six.load_bank(split)
+    mask, digest = mixed_six.ik_eligibility(split, raw)
+    assert mask.any() and not mask.all()
+    with pytest.raises(ValueError, match="does not match"):
+        mixed_six.ik_eligibility(split, raw[::-1], digest)
+    with pytest.raises(ValueError, match="differs"):
+        mixed_six.ik_eligibility(split, raw, "stale audit")
+    assert mixed_six.legal_return_summary(0, 0)["legal_return_rate"] is None
+
+
+@pytest.mark.skipif(os.environ.get("SUPERMIMIC_GPU_AUDIT") != "1", reason="requires a MuJoCo-Warp task")
+@pytest.mark.parametrize("split", ["train", "heldout"])
+def test_ik_sampling_keeps_all_heldout_rows_and_filters_every_training_pool(split):
+    import torch
+    from supermimic_hope.core.sim import SimCfg, WarpSim
+    from supermimic_hope.core.task import FourStrokeTask, TaskCfg
+
+    cfg = TaskCfg(assets="assets/mixed_six_ft48", mixed_six_revised=True, mixed_six_early_prepare=True,
+                  mixed_six_ik_sha256=mixed_six.sha(mixed_six.ASSETS / "ik_eligibility.npz"),
+                  planner_replay_split=split, causal_stream_probability=.4,
+                  minimum_lead=(.5, .6, .86, .64, .86, .74), complete_lead=(.58, .72, .86, .96, .86, .74),
+                  short_notice_probability=(0.,) * 6)
+    sim = WarpSim(128, "cuda:0", SimCfg(), seed=17)
+    task = FourStrokeTask(sim, cfg, seed=17)
+    valid, _ = mixed_six.ik_eligibility(split, task.raw_bank_rows)
+    train = split == "train"
+    allowed = valid if train else np.ones_like(valid)
+    fixed = torch.cat([pool[0] for pool in task.bin_pools]).cpu().numpy()
+    np.testing.assert_array_equal(np.sort(fixed), np.flatnonzero(allowed[:task.professor_count]))
+    assert allowed[torch.cat(task.teacher_pools).cpu().numpy()].all()
+    regular = torch.cat(task.causal.pools)
+    with mixed_six.flight_archive(split) as z:
+        raw = z["rows"][z["match"]] + task.mixed_offset
+    expected = raw[allowed[np.searchsorted(task.raw_bank_rows, raw)]]
+    np.testing.assert_array_equal(np.sort(task.causal.raw_rows[regular.cpu().numpy()]), np.sort(expected))
+    if train:
+        traces = torch.cat([*task.causal.revisions, *task.stream_teacher_pools])
+        assert valid[task.causal.rows[traces].cpu().numpy()].all()
+        ids = torch.arange(sim.N, device=sim.device)
+        for iteration in (0, 5000):
+            task.set_training_iteration(iteration)
+            for _ in range(16):
+                task._new_question(ids)
+                assert valid[task.row.cpu().numpy()].all()
+    else:
+        np.testing.assert_array_equal(task.heldout_ik_verified.cpu().numpy(), valid)
+        assert (~valid[task.causal.rows.cpu().numpy()]).any()
+
+
 def test_original_ft48_rows_survive_reassignment_and_holdout():
     records = []
     for split in ("train", "heldout"):
