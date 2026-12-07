@@ -1,0 +1,12 @@
+delayed: legal 394/852 overall, 394/581 with a public target, 271 without a packet
+  all: 394/852 (46.24%)
+  with_verified_ik: 393/849 (46.29%)
+late: legal 214/852 overall, 214/581 with a public target, 271 without a packet
+  all: 214/852 (25.12%)
+  with_verified_ik: 214/849 (25.21%)
+immediate: legal 377/852 overall, 377/581 with a public target, 271 without a packet
+  all: 377/852 (44.25%)
+  with_verified_ik: 376/849 (44.29%)
+first_only: legal 86/852 overall, 86/581 with a public target, 271 without a packet
+  all: 86/852 (10.09%)
+  with_verified_ik: 86/849 (10.13%)

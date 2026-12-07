@@ -1,5 +1,7 @@
 # HOPE: Hitch Open Ping-Pong Embodied AI Challenge
 
+**六动作双 MLP · FT48 连续 Planner 实验归档**　[从这里阅读项目经过](docs/worklog/six-stroke-project-handoff/README.md) · [原始数据、视频与 checkpoint](docs/worklog/six-stroke-project-handoff/UPLOAD_PLAN.md) · [GitHub Release](https://github.com/1786089174zth-cell/HOPE/releases/tag/six-ft48-project-history-20261207)
+
 HOPE is an open platform for humanoid robot table tennis, developed by [Hitch Interactive](https://hitchinteractive.com) (Intelligent Racing Inc.) in collaboration with the [ROAR Platform](https://roar.berkeley.edu) at UC Berkeley. The challenge invites teams to deploy whole-body humanoid controllers that can rally a ping-pong ball against human opponents or other robots, using off-the-shelf humanoid hardware and an open-source perception and planning stack.
 
 **New installations use Agibot A3 system v3.2.17 with SuperMimic 1.0 FT48-137000 and PPQ004.**

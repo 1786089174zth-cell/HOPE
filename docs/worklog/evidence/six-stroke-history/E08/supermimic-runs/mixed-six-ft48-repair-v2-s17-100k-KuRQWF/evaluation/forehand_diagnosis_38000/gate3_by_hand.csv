@@ -1,0 +1,19 @@
+model,station_distance_m,side,shots,raw_racket_touch,forward_contact,legal_return,run_falls,report
+Four-stroke 35866,0.5,all,100,100,100,99,0,/home/tianhe/ppq004-view/gate3-100-work/fixed-home-100-35866-r3/pp_physical_ball_report.json
+Four-stroke 35866,0.5,forehand,30,30,30,30,0,/home/tianhe/ppq004-view/gate3-100-work/fixed-home-100-35866-r3/pp_physical_ball_report.json
+Four-stroke 35866,0.5,backhand,70,70,70,69,0,/home/tianhe/ppq004-view/gate3-100-work/fixed-home-100-35866-r3/pp_physical_ball_report.json
+Six-stroke 38000,0.5,all,100,100,85,71,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/gate3_38000_fixed_home100/rally/pp_physical_ball_report.json
+Six-stroke 38000,0.5,forehand,30,30,15,1,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/gate3_38000_fixed_home100/rally/pp_physical_ball_report.json
+Six-stroke 38000,0.5,backhand,70,70,70,70,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/gate3_38000_fixed_home100/rally/pp_physical_ball_report.json
+Six-stroke 38000,0.58,all,100,100,99,82,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_station058/pp_physical_ball_report.json
+Six-stroke 38000,0.58,forehand,30,30,30,30,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_station058/pp_physical_ball_report.json
+Six-stroke 38000,0.58,backhand,70,70,69,52,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_station058/pp_physical_ball_report.json
+Professor FT48 137000,0.58,all,100,100,100,100,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/ft48_station058_control/pp_physical_ball_report.json
+Professor FT48 137000,0.58,forehand,0,0,0,0,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/ft48_station058_control/pp_physical_ball_report.json
+Professor FT48 137000,0.58,backhand,100,100,100,100,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/ft48_station058_control/pp_physical_ball_report.json
+Six-stroke 45000,0.5,all,100,100,88,71,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_45000_station050/pp_physical_ball_report.json
+Six-stroke 45000,0.5,forehand,30,30,18,1,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_45000_station050/pp_physical_ball_report.json
+Six-stroke 45000,0.5,backhand,70,70,70,70,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_45000_station050/pp_physical_ball_report.json
+Six-stroke 45000,0.58,all,100,98,94,79,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_45000_station058/pp_physical_ball_report.json
+Six-stroke 45000,0.58,forehand,30,29,29,28,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_45000_station058/pp_physical_ball_report.json
+Six-stroke 45000,0.58,backhand,70,69,65,51,0,/home/tianhe/ppq004-view/supermimic-runs/mixed-six-ft48-repair-v2-s17-100k-KuRQWF/evaluation/forehand_diagnosis_38000/six_45000_station058/pp_physical_ball_report.json

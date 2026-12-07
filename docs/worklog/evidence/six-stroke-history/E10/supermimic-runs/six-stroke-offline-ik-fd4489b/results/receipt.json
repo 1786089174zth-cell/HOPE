@@ -1,0 +1,129 @@
+{
+  "split_counts": {
+    "ft48_train": {
+      "rows": 217528,
+      "original_verified": 181845,
+      "alternative_only": 30988,
+      "any_verified": 212833,
+      "no_verified": 4695,
+      "forehand_only": 15855,
+      "backhand_only": 131768,
+      "both_hands": 65210,
+      "verified_row_stroke_pairs": 618669
+    },
+    "continuous_train": {
+      "rows": 3300,
+      "original_verified": 2958,
+      "alternative_only": 314,
+      "any_verified": 3272,
+      "no_verified": 28,
+      "forehand_only": 201,
+      "backhand_only": 1719,
+      "both_hands": 1352,
+      "verified_row_stroke_pairs": 10492
+    },
+    "ft48_heldout": {
+      "rows": 54448,
+      "original_verified": 45426,
+      "alternative_only": 7814,
+      "any_verified": 53240,
+      "no_verified": 1208,
+      "forehand_only": 3943,
+      "backhand_only": 32975,
+      "both_hands": 16322,
+      "verified_row_stroke_pairs": 155482
+    },
+    "continuous_heldout": {
+      "rows": 852,
+      "original_verified": 776,
+      "alternative_only": 73,
+      "any_verified": 849,
+      "no_verified": 3,
+      "forehand_only": 85,
+      "backhand_only": 481,
+      "both_hands": 283,
+      "verified_row_stroke_pairs": 2541
+    },
+    "ft48_originally_unqualified": {
+      "rows": 5656,
+      "original_verified": 1939,
+      "alternative_only": 2934,
+      "any_verified": 4873,
+      "no_verified": 783,
+      "forehand_only": 624,
+      "backhand_only": 2090,
+      "both_hands": 2159,
+      "verified_row_stroke_pairs": 10885
+    },
+    "current": {
+      "rows": 276128,
+      "original_verified": 231005,
+      "alternative_only": 39189,
+      "any_verified": 270194,
+      "no_verified": 5934,
+      "forehand_only": 20084,
+      "backhand_only": 166943,
+      "both_hands": 83167,
+      "verified_row_stroke_pairs": 787184
+    },
+    "all_audited": {
+      "rows": 281784,
+      "original_verified": 232944,
+      "alternative_only": 42123,
+      "any_verified": 275067,
+      "no_verified": 6717,
+      "forehand_only": 20708,
+      "backhand_only": 169033,
+      "both_hands": 85326,
+      "verified_row_stroke_pairs": 798069
+    },
+    "original_hand_disagrees": {
+      "rows": 14618,
+      "original_verified": 4504,
+      "alternative_only": 9763,
+      "any_verified": 14267,
+      "no_verified": 351,
+      "forehand_only": 52,
+      "backhand_only": 6969,
+      "both_hands": 7246,
+      "verified_row_stroke_pairs": 48328
+    },
+    "original_backhand_now_forehand": {
+      "rows": 14618,
+      "original_verified": 4504,
+      "alternative_only": 9763,
+      "any_verified": 14267,
+      "no_verified": 351,
+      "forehand_only": 52,
+      "backhand_only": 6969,
+      "both_hands": 7246,
+      "verified_row_stroke_pairs": 48328
+    }
+  },
+  "all_pairs_tested": 1690704,
+  "second_pass_pairs": 251806,
+  "new_verified_in_second_pass": 56743,
+  "verified_pair_count": 798069,
+  "native_reference_checks": 427,
+  "largest_landing_difference_m": 4.746079178546095e-06,
+  "solver_attempts": 4165099,
+  "source_contract_sha256": "6e90aeb4b524c1f41b56ef364c09ec94b18e1340a701b7979620397bb465bb1f",
+  "refinement_source_sha256": "095d6f63d37dea87475647d06e1ff711b5a1b2b440238cce45355d20c355b1d5",
+  "new_rows_with_a_solution": 11911,
+  "output_sha256": {
+    "assigned_validation_stages.csv": "d8b1553a6aff95fcdb6892da2dbca8da25cc2dfa0a73dede142aeb53adacb638",
+    "by_assigned_stroke.csv": "241d20458e2ff6a75206f3f533365cadbaa6b614eae8e657492ff7534c1c411f",
+    "coverage.png": "51f18437938d8075d6dc03434a60e9bd57e122841edda557832be69e358e6e89",
+    "coverage_bins.npz": "df93c5b81faaa23c709d4d603e76c75b5b295950d9b3b3c63a8a654d2584953b",
+    "heldout_verified.npz": "bfffdf6eb74a175b4791d806f6b1a19d06e4355e0531ee068e272b178a3c8a27",
+    "independent_mesh_replay.csv": "67f281c800ab275d640bd0370ad5607df7a5505f0745527333033ef8c7d04574",
+    "per_question.csv.gz": "5d6eb18a0b58830da3e4be944ccea4fd917661fd8f0ab33711150656ecfce347",
+    "professor_unqualified_verified.npz": "1aad2d7e946283e2968ed6a1ad8349d5039d9e2748cfc8bb81e4d88580fa9e89",
+    "review_examples.csv": "3e70f76d0460e9323b2a8d12c8cf952ba2cd22996b3a0e63ccd757beec465682",
+    "stroke_compatibility.csv": "9f0cb569aa142f59477aa28c087e37cbbf25e3e8a67629bb811ab1bf3d9fc090",
+    "train_verified.npz": "7286146cb3fb8a61effce0d733a5692d58185be81198e1b04b930359834e6ca1",
+    "summary.md": "e10473761f53498ede985d7a8770b403b2d0ef5ff3f4309bc7030b29c851e3b5",
+    "review_mesh_replay.csv": "53b2e1c27daade0226e4994311fd892c247898795f5e699eb9e70367e06b684f"
+  },
+  "additional_named_face_and_return_checks": 31
+}

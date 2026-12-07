@@ -1,0 +1,47 @@
+{
+  "train": {
+    "ft48": {
+      "all": 217528,
+      "verified": 212833,
+      "without_verified": 4695
+    },
+    "continuous": {
+      "all": 3300,
+      "verified": 3272,
+      "without_verified": 28
+    },
+    "all": {
+      "all": 220828,
+      "verified": 216105,
+      "without_verified": 4723
+    },
+    "currently_drawable_continuous": {
+      "all": 2348,
+      "verified": 2324,
+      "without_verified": 24
+    },
+    "currently_drawable_all": {
+      "all": 219876,
+      "verified": 215157,
+      "without_verified": 4719
+    }
+  },
+  "heldout": {
+    "ft48": {
+      "all": 54448,
+      "verified": 53240,
+      "without_verified": 1208
+    },
+    "continuous": {
+      "all": 852,
+      "verified": 849,
+      "without_verified": 3
+    },
+    "all": {
+      "all": 55300,
+      "verified": 54089,
+      "without_verified": 1211
+    }
+  },
+  "ik_index_sha256": "0c536c22947b0a79ccebc67fc0ad0a2d13978c6323c3db1b59b4b39698469fe7"
+}

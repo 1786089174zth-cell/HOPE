@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "source_ft48_sha256": "1f634507c420042aa447d674c8866d097b872462b0cde4ebdab344a7c0c3dc11",
+  "config_sha256": "a04bf19829316fb92ba6141b9721e76fbcaab69700235abe62aae9ea6101931d",
+  "solver_sha256": "a3ac1a982611dc07d645a69257b67f1d7c40916ac93f6a13e2537429844a9957",
+  "native_sha256": "29ad04b39d870218af36d2e471cc432b4dab23e4496ff10ab2a4e3901d77f1ed",
+  "training_task_sha256": "484a26e235c1796c2f36859e3db8568cb12bfb097e9c8251b6aedffe6d650d00",
+  "mesh_scorer_sha256": "5dfbe8139e1cb13569860aedba1cac71f931b3151d89a41952af241b6c46834d",
+  "six_manifest_sha256": "2b07ddd538e73b75b482d7322742b875ad4f794b624ab7d92851ab98294eb944",
+  "asset_contract_sha256": "f14827527dbc34d3365ce56e011d49238f1f3d4812bed6bce9ede126214c640a",
+  "robot_xml_sha256": "8b06071a1a8ea60f927fa3b146007091e5348b20d979fa9db18568b7f40b4e8f",
+  "mujoco": "3.5.0",
+  "seed_sha256": "0a075cdbdea8fb5bc9db27021d71397e4f4c28e02a4d8345f8e7b27e2b11e34c",
+  "table": {
+    "net_x_m": 1.95,
+    "table_centre_y_m": -0.34,
+    "net_top_m": 0.9125,
+    "ball_radius_m": 0.02
+  },
+  "signs": [
+    "positive face: forehand",
+    "negative face: backhand"
+  ],
+  "stroke_order": [
+    "stand_forehand",
+    "stand_backhand",
+    "stand_forehand_video",
+    "step_backhand",
+    "stand_forehand_right_load_smooth",
+    "stand_backhand_left_load"
+  ],
+  "stage_names": [
+    "unattempted",
+    "no_pose",
+    "velocity_limit",
+    "clip_joint_limit",
+    "swept_no_contact",
+    "swept_no_legal_return",
+    "mesh_no_contact",
+    "wrong_blade_face",
+    "blade_rim",
+    "arm_or_handle_contact",
+    "mesh_no_legal_return",
+    "clearance_below_1cm",
+    "verified"
+  ],
+  "scope": "all six strokes for each eligible fixed or matched stream question",
+  "reference": "50 Hz training reference, fixed HOME; known stroke at impact; no actor or PD rollout",
+  "acceptance": "bounded pose and velocity, full reference joint limits, first legal swept return, first legal correct-face mesh return, at least 1 cm sampled body/table clearance",
+  "search": "bounded damped least squares from training-only nearest verified poses; two initial patches for each pair, two more for assigned or boundary failures",
+  "rows_by_split": [
+    [
+      217528,
+      3300
+    ],
+    [
+      54448,
+      852
+    ]
+  ],
+  "chunk": 2048,
+  "boundary_width_m": 0.08
+}

@@ -1,0 +1,68 @@
+{
+  "iteration": 38000,
+  "scene": "Gate3 fixed HOME, original 100 serves",
+  "scene_sha256": "8254d6ff1024a163b19b28baa1d59ed6cbff9081bc8501076ac7202919503dfb",
+  "policy_sha256": "d187e98073f360de7d4ae3e7f79b8011dfdfe0b3c8816519c48b083b08a5595c",
+  "runtime": {
+    "runner_sha256": "8860e7a620ec4e8ec04e3005b5837cf851861253faaeff51380b11c92d06df52",
+    "causal_mode": "delayed"
+  },
+  "complete_trajectories": 100,
+  "censored_landings": 0,
+  "engaged": 100,
+  "falls": 0,
+  "any_racket_contact": 100,
+  "qualifying_forward_contact": 85,
+  "legal_returns": 71,
+  "by_planner_side": {
+    "backhand": {
+      "serves": 70,
+      "any_racket_contact": 70,
+      "qualifying_forward_contact": 70,
+      "legal_returns": 70
+    },
+    "forehand": {
+      "serves": 30,
+      "any_racket_contact": 30,
+      "qualifying_forward_contact": 15,
+      "legal_returns": 1
+    }
+  },
+  "failed_shots": {
+    "nonforward_after_racket_contact": [
+      5,
+      11,
+      17,
+      23,
+      31,
+      37,
+      43,
+      51,
+      57,
+      63,
+      71,
+      77,
+      83,
+      91,
+      97
+    ],
+    "forward_then_first_bounce_own_half": [
+      8,
+      15,
+      21,
+      28,
+      35,
+      41,
+      48,
+      55,
+      61,
+      68,
+      75,
+      81,
+      88,
+      95
+    ]
+  },
+  "formal_gate_pass": false,
+  "reference_35866": 99
+}

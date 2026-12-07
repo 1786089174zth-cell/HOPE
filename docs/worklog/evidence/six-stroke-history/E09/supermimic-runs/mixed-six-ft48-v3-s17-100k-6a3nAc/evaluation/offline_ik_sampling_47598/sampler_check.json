@@ -1,0 +1,22 @@
+{
+  "index_sha256": "0c536c22947b0a79ccebc67fc0ad0a2d13978c6323c3db1b59b4b39698469fe7",
+  "available_fixed": 212833,
+  "available_continuous": 2324,
+  "available_unique": 215157,
+  "sampler_checks": {
+    "0": {
+      "draws": 16384,
+      "fixed": 9769,
+      "continuous": 6615,
+      "without_verified": 0,
+      "all_strokes": 6
+    },
+    "5000": {
+      "draws": 16384,
+      "fixed": 9921,
+      "continuous": 6463,
+      "without_verified": 0,
+      "all_strokes": 6
+    }
+  }
+}

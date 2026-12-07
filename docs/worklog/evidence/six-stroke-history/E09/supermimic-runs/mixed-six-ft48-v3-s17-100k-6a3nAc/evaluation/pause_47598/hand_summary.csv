@@ -1,0 +1,8 @@
+dataset,group_by,hand,balls,contacts,legal,legal_pct_of_this_hand,share_pct_of_all_legal
+heldout_EMA,by_target,forehand,89,58,38,42.697,44.186
+heldout_EMA,by_target,backhand,103,72,48,46.602,55.814
+heldout_EMA,by_locked_stroke,forehand,61,61,39,63.934,45.349
+heldout_EMA,by_locked_stroke,backhand,72,69,47,65.278,54.651
+heldout_EMA,by_locked_stroke,unlocked,59,0,0,0.0,0.0
+ft48_frozen_online,by_target,forehand,1002,811,73,7.285,15.208
+ft48_frozen_online,by_target,backhand,940,770,407,43.298,84.792
