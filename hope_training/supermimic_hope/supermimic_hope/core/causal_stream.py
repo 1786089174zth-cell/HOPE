@@ -30,7 +30,7 @@ def contract_sha256(data=DATA, revised=False, early_prepare=False):
     return hashlib.sha256(payload).hexdigest()
 
 
-def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0, early_prepare=False):
+def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0, early_prepare=False, routes=None):
     """Evaluate only the latest arrived packet, on consecutive robot ticks since launch.
     No terminal ball state, correct side, true clock or final packet is an input.
     Columns 8/9 are the hard side and visibility. Six-stroke columns 10/11 are the
@@ -54,7 +54,10 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             y, z, vx, vy, vz = event[6] - cfg["home_y"], event[7] + cfg["table_z"], *event[14:17]
             side = 1 if y <= cfg["split_y"] else -1
             clip = int(side < 0)
-            bounds = cfg["position_support"][clip]
+            bounds = cfg["position_support"][clip]  # wire support always uses the original Planner convention
+            if routes is not None:
+                style = int(routes[end - 1, 0, 0])
+                side = 1 if style % 2 == 0 else -1
             remaining = event[4] - now
             box = cfg["velocity_support"][clip]
             velocity_ok = all(
@@ -70,14 +73,21 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             ):
                 stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] else event[4]
                 packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, stamp]
-                radius = cfg["radius_m"][np.searchsorted(cfg["lead_upper_s"], stamp - now)]
+                radius_bin = np.searchsorted(cfg["lead_upper_s"], stamp - now)
+                radius = cfg["radius_m"][radius_bin]
                 packet[7], packet[9] = radius, 1
                 clear = abs(y - cfg["split_y"]) > radius
+                if routes is not None:
+                    probes = routes[end - 1, radius_bin]
+                    clear = np.all(probes % 2 == style % 2)
                 confident = ((confident if side == last_side else 0) + 1) if clear else 0
                 last_side = side
                 if two_stage:
-                    style = cfg["style_lanes"][np.searchsorted(cuts, y)]
-                    clear_style = np.min(abs(cuts - y)) > radius
+                    if routes is None:
+                        style = cfg["style_lanes"][np.searchsorted(cuts, y)]
+                        clear_style = np.min(abs(cuts - y)) > radius
+                    else:
+                        clear_style = np.all(probes == style)
                     style_count = (1 + (style_count if candidate == style else 0)) if clear_style else 0
                     candidate = style
                     if early_prepare:
@@ -89,7 +99,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             near = abs(y - cfg["split_y"]) <= cfg["boundary_width_m"] and family < 2
             deadline = cfg["boundary_lock_lead_s"][family] if near else cfg["lock_lead_s"][family]
             if six:
-                style = cfg["style_lanes"][np.searchsorted(cfg["style_cuts"], y)]
+                style = candidate if routes is not None else cfg["style_lanes"][np.searchsorted(cfg["style_cuts"], y)]
                 deadlines = cfg.get("pose_lock_lead_s")
                 deadline = deadlines[pose][style] if deadlines else cfg["style_lock_lead_s"][style]
             if immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8:
@@ -99,7 +109,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
         if two_stage and packet[8] and not packet[10]:
             y, radius = packet[1], packet[7]
             lo, hi = np.searchsorted(cuts, [y - radius, y + radius])
-            possible = [f for f in cfg["style_lanes"][lo:hi+1] if f % 2 == candidate % 2]
+            nearby = cfg["style_lanes"][lo:hi+1] if routes is None else probes
+            possible = [f for f in nearby if f % 2 == candidate % 2]
             deadline = max(cfg["style_switch_lead_s"][pose][f] for f in possible)
             if immediate or style_count >= cfg["style_clear_packets"] or packet[6] - now <= deadline + 1e-8:
                 packet[10] = candidate + 1
@@ -109,7 +120,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
 
 class CausalBank:
     def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None,
-                 revised=False, early_prepare=False, train_eligible=None):
+                 revised=False, early_prepare=False, train_eligible=None, selector=None, row_families=None):
         if split not in ("train", "heldout") or mode not in ("delayed", "immediate", "late"):
             raise ValueError("Unknown causal replay split or timing mode")
         if train_eligible is not None and split != "train":
@@ -137,6 +148,7 @@ class CausalBank:
                 if mixed:
                     rows = rows.astype(np.int64) + mixed_offset
                     family = mixed_six.styles(truth[:,2] - cfg["home_y"])
+            routes = selector.packet_routes(archive_packets, cfg) if selector is not None else None
             for i in matched:
                 bank_id = int(np.searchsorted(keep, rows[i]))
                 if bank_id == len(keep) or keep[bank_id] != rows[i]:
@@ -144,12 +156,20 @@ class CausalBank:
                 if train_eligible is not None and not train_eligible[bank_id]:
                     continue
                 flight = archive_packets[offsets[i] : offsets[i + 1]]
-                events = flight[flight[:, 13] == 1]
-                seq = timeline(events, cfg, first_only, mode != "delayed", early_prepare=early_prepare)
+                valid = flight[:, 13] == 1
+                events = flight[valid]
+                options = dict(early_prepare=early_prepare)
+                if routes is not None:
+                    options["routes"] = routes[offsets[i]:offsets[i + 1]][valid]
+                    family[i] = row_families[bank_id]
+                seq = timeline(events, cfg, first_only, mode != "delayed", **options)
                 strike = int(np.rint(truth[i, 0] / dt))
                 public = np.flatnonzero(seq[: strike + 1, 9])
                 sides = np.where(seq[public, 1] <= cfg["split_y"], 1, -1)
                 reversed_side = len(sides) > 0 and np.any(sides != sides[0])
+                # Keep the original wire-boundary sampling criterion, independent of the learned route.
+                if routes is not None:
+                    sides = np.where(seq[public, 11].astype(int) % 2 == 1, 1, -1)
                 if archive == "train_boundary" and not reversed_side:
                     continue
                 if archive == name:
@@ -165,7 +185,7 @@ class CausalBank:
                 notice_leads.append(truth[i, 0] - public[0] * dt if len(public) else 0.0)
                 lock_leads.append(truth[i, 0] - locked[0] * dt if len(locked) else 0.0)
                 for pose in range(1, pose_count):
-                    other = timeline(events, cfg, first_only, mode != "delayed", pose=pose, early_prepare=early_prepare)
+                    other = timeline(events, cfg, first_only, mode != "delayed", pose=pose, **options)
                     timed = other[np.clip(index, 0, len(other)-1)].copy()
                     timed[index < 0] = 0
                     timed[:, 6] -= strike * dt

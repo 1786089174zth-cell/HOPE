@@ -186,6 +186,11 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                         "dual_body_mlp_causal_six_v3" if early_prepare else "dual_body_mlp_causal_six_v2")
                     updated["causal_style_clear_packets"] = str(contract["style_clear_packets"])
                     updated["causal_style_switch_lead_s"] = ",".join(map(str, np.ravel(contract["style_switch_lead_s"])))
+                selector_digest = config["task"].get("verified_selector_sha256")
+                if selector_digest:
+                    from supermimic_hope.core.verified_strokes import StrokeSelector
+                    updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v4"
+                    updated["verified_stroke_nodes"] = StrokeSelector(selector_digest).metadata_nodes()
                 updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"
                 updated["supermimic_stroke_reference_sha256"] = config["task"]["motion_manifest_sha256"]
                 updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA

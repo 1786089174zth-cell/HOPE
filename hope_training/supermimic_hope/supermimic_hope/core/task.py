@@ -450,6 +450,7 @@ class TaskCfg:
     mixed_six_early_prepare: bool = False
     # A pinned per-question index restricts the training split to rows with any verified stroke.
     mixed_six_ik_sha256: str = ""
+    verified_selector_sha256: str = ""  # v4; empty keeps historical checkpoint behavior
     ball_proximity: float = 6.0
     stroke_imitation: float = 3.0
     causal_contract_sha256: str = ""
@@ -917,7 +918,10 @@ class FourStrokeTask:
         self.short_any = bool(self.short_p.max() > 0)
         # --- question bank ----------------------------------------------------------------
         self.mixed_offset = None
+        self.selector = None
         train_eligible = None
+        if cfg.verified_selector_sha256 and not (self.early_prepare and cfg.mixed_six_ik_sha256 and cfg.causal_stream_probability):
+            raise ValueError("Verified selection requires the v3 mixed-six clock and eligibility index")
         self.heldout_ik_verified = None
         if self.mixed_six:
             bank, adapter, raw, teacher, self.professor_count, self.mixed_offset = mixed_six.load_bank(
@@ -932,6 +936,19 @@ class FourStrokeTask:
             keep = np.arange(len(raw))
             family = adapter["family"]
             pos, lead = bank["target_position_offset"], bank["time_to_strike"]
+            if cfg.verified_selector_sha256:
+                from .verified_strokes import StrokeSelector, teacher_arrays
+
+                self.selector = StrokeSelector(cfg.verified_selector_sha256)
+                family = self.selector.predict(np.column_stack((pos[:, 1:], bank["target_velocity"]))).astype(np.int64)
+                pairs, params = teacher_arrays(cfg.planner_replay_split, raw, verified)
+                chosen = pairs[keep, family]
+                teacher = chosen != 0
+                if train_eligible is not None and not np.array_equal(teacher, train_eligible):
+                    raise ValueError("Public fixed-command selection lost a certified training teacher")
+                self.teacher_pairs = torch.as_tensor(pairs, device=dev)
+                self.teacher_params = torch.as_tensor(params, device=dev)
+                adapter.update(waist=params[chosen, :3], delta_q=params[chosen, 3:10], delta_dq=params[chosen, 10:])
             self.has_teacher = torch.tensor(teacher, device=dev)
             if self.revised:
                 self.waist_adapter = torch.tensor(adapter["waist"], **f32)
@@ -973,7 +990,7 @@ class FourStrokeTask:
                                      cfg.planner_first_packet_only, self.raw_bank_rows, dev, self.dt, STRIKE_FRAME,
                                      mixed_offset=self.mixed_offset, revised=self.revised, early_prepare=self.early_prepare,
                                      enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0,
-                                     train_eligible=train_eligible)
+                                     train_eligible=train_eligible, selector=self.selector, row_families=family)
             self.causal_id = torch.zeros(N, dtype=torch.long, device=dev)
             self.causal_pose = torch.full_like(self.causal_id, -1)
             self.causal_active = torch.zeros(N, dtype=torch.bool, device=dev)
@@ -1500,9 +1517,20 @@ class FourStrokeTask:
             self.mocap_out = torch.where(start, ticks, (self.mocap_out - 1).clamp(min=0))
         self._tape = None
 
-    def _reference(self):
+    def _reference_family(self, public=None):
+        """Use the committed public stroke, which can differ from the fixed-command choice."""
+        if getattr(self, "selector", None) is None:
+            return self.family
+        code = (self._causal_tick() if public is None else public)[:, 10].long()
+        return torch.where(self.causal_active & (code > 0), code - 1, self.family)
+
+    def _reference(self, public=None, family=None):
         """Reference state (N, 75) and public clock for the current timeline."""
-        f, k = self.family, self.k
+        if public is None and getattr(self, "causal", None) is not None:
+            public = self._causal_tick()
+        if family is None:
+            family = self.family if getattr(self, "selector", None) is None else self._reference_family(public)
+        f, k = family, self.k
         T, L = self.T[f], self.L[f]
         step = None
         if self.extra is not None and self.extra_steps:  # a direct step: the clip's preparation fits the notice
@@ -1559,15 +1587,21 @@ class FourStrokeTask:
             adapter_t = torch.where(f == 1, .60, .50)
         a, b, da, db = _envelope(-torch.where(startup, tts, r), adapter_t)
         row = self.row
+        if getattr(self, "selector", None) is not None:
+            pair = self.teacher_pairs[row, f]
+            waist, dq, ddq = self.teacher_params[pair.long()].split((3, 7, 7), dim=1)
+            known = pair != 0
+        else:
+            dq, ddq = self.q_dq[row], self.q_ddq[row]
+            if getattr(self, "revised", False):
+                known, waist = self.has_teacher[row], self.waist_adapter[row]
         if getattr(self, "revised", False):
-            known = self.has_teacher[row]
             a, b, da, db = (value * known for value in (a, b, da, db))
         arm_q = 13 + self.arm
         arm_qd = 13 + NJ + self.arm
-        ref[:, arm_q] += a[:, None] * self.q_dq[row] + b[:, None] * self.q_ddq[row]
-        ref[:, arm_qd] += da[:, None] * self.q_dq[row] + db[:, None] * self.q_ddq[row]
+        ref[:, arm_q] += a[:, None] * dq + b[:, None] * ddq
+        ref[:, arm_qd] += da[:, None] * dq + db[:, None] * ddq
         if getattr(self, "revised", False):
-            waist = self.waist_adapter[row]
             ref[:, 13 + self.waist_joints] += a[:, None] * waist
             ref[:, 13 + NJ + self.waist_joints] += da[:, None] * waist
         if getattr(self, "window_coeff", None) is not None:
@@ -1585,14 +1619,15 @@ class FourStrokeTask:
         if pace is not None:  # every rate above is per second of phase
             ref[:, 7:13] *= pace[:, None]
             ref[:, 13 + NJ:] *= pace[:, None]
-        if getattr(self, "causal", None) is not None:
-            public = self._causal_tick()
+        if public is not None:
             # The same reference is used by reset, tracking, termination and imagined rollouts.
             # A privileged final-hand clip would otherwise disclose the answer via RSI as well.
             true_side = torch.where(self.family % 2 == 0, 1., -1.)
             same = public[:,8] == true_side
             if self.mixed_six:
-                same = public[:,10] == self.family + 1
+                same = public[:,10] == f + 1
+                if getattr(self, "selector", None) is not None:
+                    same &= known
             neutral = self.causal_active & ~same
             ref = torch.where(neutral[:,None], self.hold_ref[None], ref)
             if getattr(self, "revised", False):
@@ -1806,7 +1841,9 @@ class FourStrokeTask:
                 q = self.sim.qpos[:, self.sim.qids[self.causal.pose_joints]]
                 nearest = (q[:,None] - self.causal.pose_anchors).square().sum(-1).argmin(-1)
                 self.causal_pose = torch.where(latch, nearest, self.causal_pose)
-            ref, tts, in_hold, startup = self._reference()
+            public = self._causal_tick() if self.causal is not None else None
+            reference_family = self._reference_family(public)
+            ref, tts, in_hold, startup = self._reference(public, reference_family)
             row = self.row
             tpos, tvel = self.q_pos[row] + self.jit_pos, self.q_vel[row] + self.jit_vel
             idle = startup[:, None]
@@ -1833,8 +1870,8 @@ class FourStrokeTask:
                 retimed=self.rt_amp.clone(),  # by how much this stroke's strike has moved (s, + = later; TaskCfg.retime_probability)
                 table_edge=torch.where(self.direct, self.cfg.extra_table_edge_x, self.cfg.table_edge_x),
                 direct=self.direct.float(),
-                sign=torch.where(self.family % 2 == 0, 1.0, -1.0),
-                family=self.family.float(),
+                sign=torch.where(reference_family % 2 == 0, 1.0, -1.0),
+                family=reference_family.float(),
                 # what the actor is told: the idle packet before the first ball, else the biased target
                 obs_tpos=torch.where(idle, self._idle_pos[None], public_pos + self.target_bias),
                 obs_tts=public_tts,
@@ -1851,8 +1888,7 @@ class FourStrokeTask:
                 handoff=torch.where(self.entry >= 0, handoff_weight(
                     self.entry.float() * self.dt, self.cfg.entry_handoff_s), torch.zeros_like(tts)),
             )
-            if self.causal is not None:
-                public = self._causal_tick()
+            if public is not None:
                 active = self.causal_active
                 visible = (public[:,9] > 0) & ~startup
                 locked = (public[:,8] != 0) & visible
@@ -1870,10 +1906,12 @@ class FourStrokeTask:
                     idle=torch.where(active, ~visible, startup).float())
                 if self.mixed_six:
                     style = torch.where(active, public[:,10], self.family + 1)
-                    correct = (~active | (style == self.family + 1)) & ~startup
+                    correct = (~active | (style == reference_family + 1)) & ~startup
+                    taught = (self.teacher_pairs[row, reference_family] != 0
+                              if self.selector is not None else self.has_teacher[row])
                     self._tape.update(
                         hand_locked=torch.where(visible | ~active, style, 0.) * (~startup).float(),
-                        stroke_reference=(correct & self.has_teacher[row]).float(),
+                        stroke_reference=(correct & taught).float(),
                         goal_visible=torch.where(active, locked, ~startup).float(),
                         physical_question=torch.ones_like(tts),
                     )
@@ -2345,6 +2383,7 @@ class FourStrokeTask:
     def observe(self, s, tape, reward, info, terminated, truncated):
         """Accumulate strike statistics at the exact strike tick (clock at frame 60)."""
         m = self._m
+        executed = tape["family"].long()
         strike = (self.k == STRIKE_FRAME) & (self.hold == 0) & ~terminated
         if self.mixed_six:
             self.ball_outcomes[:,0] |= info["physical_hit"]
@@ -2362,12 +2401,12 @@ class FourStrokeTask:
                 verified_done = done & self.heldout_ik_verified[self.row]
                 m["ik_verified_outcomes"] += (verified_done[:, None] & outcomes).sum(0)
             if self.revised:
-                groups = torch.nn.functional.one_hot(self.family + 6 * self.causal_active.long(), 12).float()
+                groups = torch.nn.functional.one_hot(executed + 6 * self.causal_active.long(), 12).float()
                 # Count physical attempts even if a fall prevents arrival at the strike tick.
                 m["stroke_sources"][:,:3] += groups.T @ (done[:,None] * outcomes).float()
                 teach = torch.stack((strike, strike * tape["stroke_reference"]), dim=1)
                 m["stroke_sources"][:,3:] += groups.T @ teach.float()
-                legal_by_family = torch.nn.functional.one_hot(self.family, 6) * info["physical_legal"][:,None]
+                legal_by_family = torch.nn.functional.one_hot(executed, 6) * info["physical_legal"][:,None]
                 m["landing_samples"] += legal_by_family.sum(0)
                 m["landing_err"] += (legal_by_family * info["landing_err"][:, None]).sum(0)
                 m["landing_ok"] += (legal_by_family * (info["landing_err"] < .2)[:, None]).sum(0)
@@ -2380,7 +2419,7 @@ class FourStrokeTask:
                     m["contact_commands"] += samples.T.float() @ torch.stack(
                         (torch.ones_like(angle), angle, info["command_drive_mps"]), dim=1)
             self.ball_outcomes[:,2] |= done
-        fam = torch.nn.functional.one_hot(self.family, self.family_count).float() * strike[:, None].float()
+        fam = torch.nn.functional.one_hot(executed, self.family_count).float() * strike[:, None].float()
         pos, vel = info["racket_pos_err"], info["racket_vel_err"]
         normal = torch.rad2deg(torch.acos(info["racket_cos"].clamp(-1, 1)))
         m["strikes"] += fam.sum(0)
@@ -2389,21 +2428,28 @@ class FourStrokeTask:
             first_side = self.causal.first_side[self.causal_id]
             correct_side = torch.where(tape["tpos"][:,1] <= self.cfg.side_bounds[1],1.,-1.)
             received = active & (first_side != 0)
-            wrong_first = received & (first_side != correct_side)
             last_side = self._causal_tick()[:,8]
             locked = active & (last_side != 0)
+            first_ok, last_ok = first_side == correct_side, last_side == correct_side
+            if self.selector is not None:
+                pairs = self.teacher_pairs[self.row] != 0
+                forehand, backhand = pairs[:, ::2].any(1), pairs[:, 1::2].any(1)
+                first_ok = torch.where(first_side > 0, forehand, backhand)
+                last_ok = torch.where(last_side > 0, forehand, backhand)
+            wrong_first = received & ~first_ok
             lock_lead = (self.causal.pose_lock_leads[self.causal_pose.clamp_min(0), self.causal_id]
                          if self.causal.pose_lock_leads is not None else self.causal.lock_lead[self.causal_id])
-            values = (active, received, wrong_first, wrong_first & (last_side == correct_side),
-                      locked, locked & (last_side != correct_side),
+            values = (active, received, wrong_first, wrong_first & locked & last_ok,
+                      locked, locked & ~last_ok,
                       received*self.causal.notice_lead[self.causal_id], locked*lock_lead)
             m["causal_counts"] += torch.stack([x.sum() for x in values])
             if self.revised:
                 code = tape["hand_locked"]
                 committed = active & (code > 0)
                 lead = self.causal.style_leads[self.causal_pose.clamp_min(0), self.causal_id]
-                m["style_locks"] += torch.stack((committed.sum(), (active & (code == self.family + 1)).sum(),
-                    (active & (last_side == correct_side)).sum(), (committed * lead).sum()))
+                correct_style = code == self.family + 1 if self.selector is None else tape["stroke_reference"].bool()
+                m["style_locks"] += torch.stack((committed.sum(), (committed & correct_style).sum(),
+                    (locked & last_ok).sum(), (committed * lead).sum()))
         m["pos"] += (fam * (pos < 0.075)[:, None]).sum(0)
         comp = (pos < 0.075) & (vel < 0.5) & (normal < 15.0)
         m["comp"] += (fam * comp[:, None]).sum(0)

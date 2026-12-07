@@ -1,0 +1,102 @@
+"""Certified per-stroke teachers and the public FT48 packet selector."""
+import hashlib
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.request import urlopen
+
+import numpy as np
+
+from . import mixed_six
+
+RELEASE = "https://github.com/1786089174zth-cell/HOPE/releases/download/six-ft48-project-history-20261207"
+DIGESTS = {
+    "train": "7286146cb3fb8a61effce0d733a5692d58185be81198e1b04b930359834e6ca1",
+    "heldout": "bfffdf6eb74a175b4791d806f6b1a19d06e4355e0531ee068e272b178a3c8a27",
+}
+TREE = mixed_six.ASSETS / "verified_stroke_tree.npz"
+
+
+def teacher_file(split):
+    """One verified atomic cache entry per split; training never reads held-out teachers."""
+    name = f"E10--{split}_verified.npz"
+    digest = DIGESTS[split]
+    cache = Path(os.environ.get("HOPE_VERIFIED_TEACHER_CACHE", Path.home() / ".cache/hope/verified-strokes"))
+    cache.mkdir(parents=True, exist_ok=True)
+    path = cache / name
+    if path.is_file():
+        if mixed_six.sha(path) != digest:
+            raise ValueError(f"Invalid certified teacher archive: {path}")
+        return path
+    with NamedTemporaryFile(dir=cache, delete=False) as tmp:
+        partial = Path(tmp.name)
+    try:
+        checksum = hashlib.sha256()
+        with urlopen(f"{RELEASE}/{name}", timeout=90) as response, partial.open("wb") as output:
+            while block := response.read(1024 * 1024):
+                checksum.update(block)
+                output.write(block)
+        if checksum.hexdigest() != digest:
+            raise ValueError(f"Unexpected SHA-256 for {name}")
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+    return path
+
+
+def teacher_arrays(split, rows, eligible):
+    """Return row/family -> adapter index. Index zero is the explicit no-teacher sentinel."""
+    with np.load(teacher_file(split), allow_pickle=False) as data:
+        raw, family = data["raw"], data["family"].astype(np.int64)
+        i = np.searchsorted(rows, raw)
+        if (np.any(i == len(rows)) or not np.array_equal(rows[i], raw)
+                or np.any((family < 0) | (family >= 6))):
+            raise ValueError("Certified teacher pairs do not belong to this split")
+        index = np.zeros((len(rows), 6), dtype=np.int32)
+        index[i, family] = np.arange(1, len(i) + 1, dtype=np.int32)
+        if np.count_nonzero(index) != len(i) or not np.array_equal(index.any(axis=1), eligible):
+            raise ValueError("Certified teacher pairs differ from the question eligibility index")
+        params = np.column_stack([data[k] for k in ("waist", "delta_q", "delta_dq")])
+        if params.shape != (len(i), 17) or not np.isfinite(params).all():
+            raise ValueError("Invalid certified waist/arm corrections")
+    return index, np.vstack((np.zeros((1, 17), np.float32), params))
+
+
+class StrokeSelector:
+    """Preorder tree on public HOME y, world z and requested world vx, vy, vz."""
+    def __init__(self, expected_digest):
+        if mixed_six.sha(TREE) != expected_digest:
+            raise ValueError("Public stroke selector differs from the checkpoint")
+        with np.load(TREE, allow_pickle=False) as model:
+            self.nodes = model["nodes"]
+        self.feature = self.nodes[:, 0].astype(np.int32)
+        self.cut = self.nodes[:, 1]
+        self.right = self.nodes[:, 2].astype(np.int32)
+
+    def metadata_nodes(self):
+        return ",".join(format(x, ".17g") for x in self.nodes.flat)
+
+    def predict(self, features):
+        x = np.asarray(features, dtype=np.float32)
+        if x.ndim != 2 or x.shape[1] != 5 or not np.isfinite(x).all():
+            raise ValueError("Expected finite public y, z and three target velocity components")
+        ids = np.arange(len(x))
+        node = np.zeros(len(x), dtype=np.int32)
+        while len(ids):
+            ids = ids[self.feature[node[ids]] >= 0]
+            active = node[ids]
+            node[ids] = np.where(x[ids, self.feature[active]] <= self.cut[active],
+                                 active + 1, self.right[active])
+        return self.right[node]
+
+    def packet_routes(self, packets, cfg):
+        # Evaluate once per archive. Each radius has a central and two lateral probe commands.
+        x = np.column_stack((packets[:, 6] - cfg["home_y"], packets[:, 7] + cfg["table_z"], packets[:, 14:17]))
+        result = np.zeros((len(x), len(cfg["radius_m"]), 3), dtype=np.int8)
+        valid = (packets[:, 13] == 1) & np.isfinite(x).all(axis=1)
+        x = x[valid]
+        center = self.predict(x)
+        for j, radius in enumerate(cfg["radius_m"]):
+            offset = np.array([radius, 0, 0, 0, 0])
+            result[valid, j] = np.column_stack((center, self.predict(x-offset), self.predict(x+offset)))
+        return result

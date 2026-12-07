@@ -32,3 +32,7 @@ docs/worklog/evidence/supermimic-4090-a050-s17-35866/checkpoint/*.pt filter=lfs 
 docs/worklog/evidence/supermimic-4090-a050-s17-35866/gate3/*/telemetry.tar.gz filter=lfs diff=lfs merge=lfs -text
 docs/worklog/evidence/supermimic-4090-a050-s17-35866/gate3/policy.onnx filter=lfs diff=lfs merge=lfs -text
 docs/worklog/evidence/supermimic-4090-a050-s17-35866/code/*.patch whitespace=-blank-at-eol
+
+# Byte-hashed calibration and simulation contracts used by six-stroke training.
+hope_training/whole_body_tracking/assets/mixed_six_ft48/*.json text eol=lf
+a3_deploy/A3_MuJoCo_Sim/aimrt_mujoco_sim/src/models/bin/cfg/model/a3_pingpong/a3_pingpong.xml text eol=lf

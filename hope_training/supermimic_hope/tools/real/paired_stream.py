@@ -48,7 +48,8 @@ def run(args):
         modes[mode] = CausalBank(
             "heldout", variant, first, task.raw_bank_rows, cfg.device, task.dt, STRIKE_FRAME,
             mixed_offset=task.mixed_offset, revised=cfg.task.mixed_six_revised,
-            early_prepare=cfg.task.mixed_six_early_prepare,
+            early_prepare=cfg.task.mixed_six_early_prepare, selector=task.selector,
+            row_families=task.q_family.cpu().numpy() if task.selector is not None else None,
         )
         np.testing.assert_array_equal(base.raw_rows, modes[mode].raw_rows)
     rng = np.random.default_rng(args.seed)
@@ -100,7 +101,11 @@ def run(args):
             n = len(group)
             truth = bank.intercept[idx][:n].cpu().numpy()
             signs = np.where(truth[:, 1] <= -0.275, 1, -1)
-            family = task.family[:n].cpu().numpy()
+            family = task._reference_family()[:n].cpu().numpy()
+            if task.selector is not None:
+                nominal = task.q_family[task.row[:n]].cpu().numpy()
+                signs = np.where(nominal % 2 == 0, 1, -1)
+                pairs = task.teacher_pairs[task.row[:n]].cpu().numpy() != 0
             incoming = bank.incoming[idx][:n].cpu().numpy()
             mesh = dict(touch=np.zeros((n, 1), bool), touch_time=np.full((n, 1), np.nan))
             score(
@@ -135,7 +140,9 @@ def run(args):
                         family=int(family[j]),
                         **(dict(has_verified_ik=int(verified[row])) if verified is not None else {}),
                         initial_side=int(first_sides[j]),
-                        true_side=int(signs[j]),
+                        **(dict(preferred_side=int(signs[j]), nominal_family=int(nominal[j]),
+                                locked_stroke_verified=int(packets[j, 0, 10] > 0 and pairs[j, family[j]]))
+                           if task.selector is not None else dict(true_side=int(signs[j]))),
                         locked_side=lock,
                         **(dict(locked_stroke=int(packets[j, 0, 10]),
                                 style_lock_lead_s=max(style_locks) * task.dt if len(style_locks) else None)
@@ -145,7 +152,7 @@ def run(args):
                         first_lead_s=max(first) * task.dt if len(first) else None,
                         lock_lead_s=max(locks) * task.dt if len(locks) else None,
                         late_swing_proxy=int(
-                            lock == signs[j]
+                            (lock != 0 and pairs[j, int(lock < 0)::2].any() if task.selector is not None else lock == signs[j])
                             and not mesh["touch"][j, 0]
                             and dist[j, closest_tick[j]] < 0.085
                             and closest_delay[j] > 0.02

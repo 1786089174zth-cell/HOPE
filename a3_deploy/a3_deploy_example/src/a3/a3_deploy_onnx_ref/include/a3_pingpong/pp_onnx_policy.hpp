@@ -25,6 +25,7 @@
 #include "a3_pingpong/pp_runtime_contract.hpp"
 #include "a3_pingpong/pp_stationary_replay.hpp"
 #include "a3_pingpong/pp_velocity_gate.hpp"
+#include "a3_pingpong/pp_verified_stroke_selector.hpp"
 
 namespace a3_pingpong {
 
@@ -89,7 +90,9 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    early_prepare_ = architecture == "dual_body_mlp_causal_six_v3";
+    if (architecture == "dual_body_mlp_causal_six_v4")
+      stroke_selector_.load(ToVec(LookupMeta(md, alloc, "verified_stroke_nodes")));
+    early_prepare_ = verified_strokes() || architecture == "dual_body_mlp_causal_six_v3";
     staged_six_ = early_prepare_ || architecture == "dual_body_mlp_causal_six_v2";
     mixed_six_ = staged_six_ || architecture == "dual_body_mlp_causal_six_v1";
     causal_stream_ = mixed_six_ || architecture == "dual_body_mlp_causal_v2";
@@ -3493,6 +3496,10 @@ class PpOnnxPolicy {
   double causal_split() const { return causal_bounds_[1]; }
   int causal_clear_packets() const { return causal_clear_; }
   bool mixed_six() const { return mixed_six_; }
+  bool verified_strokes() const { return stroke_selector_.enabled(); }
+  int public_stroke_code(double y, double z, const Eigen::Vector3d& vel) const {
+    return verified_strokes() ? stroke_selector_.code(y, z, vel.x(), vel.y(), vel.z()) : stroke_code(y);
+  }
   bool staged_six() const { return staged_six_; }
   bool early_prepare() const { return early_prepare_; }
   int stroke_observation(bool active, bool hand_locked, int side, int committed, int candidate) const {
@@ -3506,7 +3513,13 @@ class PpOnnxPolicy {
   bool style_clear(double y, double radius) const {
     return (style_cuts_.array() - y).abs().minCoeff() > radius;
   }
-  double style_switch_lead(double y, double radius, int pose) const {
+  double style_switch_lead(double y, double radius, int pose, const std::array<int, 3>& probes) const {
+    if (verified_strokes()) {
+      double lead = 0.;
+      for (const int code : probes)
+        if (code % 2 == probes[0] % 2) lead = std::max(lead, style_switch_leads_[pose * 6 + code - 1]);
+      return lead;
+    }
     const auto cuts = style_cuts_.data();
     const int low = std::lower_bound(cuts, cuts + 5, y - radius) - cuts;
     const int high = std::lower_bound(cuts, cuts + 5, y + radius) - cuts;
@@ -3536,8 +3549,8 @@ class PpOnnxPolicy {
     }
     return best;
   }
-  double causal_lock_lead(double y, int pose = 0) const {
-    if (pose_leads_.size()) return pose_leads_[pose*6 + stroke_code(y)-1];
+  double causal_lock_lead(double y, int pose, int candidate) const {
+    if (pose_leads_.size()) return pose_leads_[pose*6 + (verified_strokes() ? candidate : stroke_code(y))-1];
     if (mixed_six_) return style_leads_[stroke_code(y)-1];
     const int family = y <= causal_split() ? (y < causal_bounds_[0] ? 2 : 0) : (y > causal_bounds_[2] ? 3 : 1);
     if (family < 2 && std::abs(y-causal_split()) <= causal_near_width_) return causal_near_lead_[family];
@@ -3929,6 +3942,7 @@ class PpOnnxPolicy {
   bool dual_planner_stream_ = false, causal_stream_ = false;
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
+  VerifiedStrokeSelector stroke_selector_;
   bool mixed_six_ = false, staged_six_ = false, early_prepare_ = false;
   Eigen::VectorXd style_switch_leads_;
   int style_clear_ = 0;
