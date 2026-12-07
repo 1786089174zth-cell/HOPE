@@ -45,7 +45,8 @@ def run(args):
     ):
         modes[mode] = CausalBank(
             "heldout", variant, first, task.raw_bank_rows, cfg.device, task.dt, STRIKE_FRAME,
-            mixed_offset=task.mixed_offset, revised=cfg.task.mixed_six_revised
+            mixed_offset=task.mixed_offset, revised=cfg.task.mixed_six_revised,
+            early_prepare=cfg.task.mixed_six_early_prepare,
         )
         np.testing.assert_array_equal(base.raw_rows, modes[mode].raw_rows)
     rng = np.random.default_rng(args.seed)
@@ -136,6 +137,8 @@ def run(args):
                         **(dict(locked_stroke=int(packets[j, 0, 10]),
                                 style_lock_lead_s=max(style_locks) * task.dt if len(style_locks) else None)
                            if task.mixed_six else {}),
+                        **(dict(first_stroke=int(packets[j, max(first), 11]) if len(first) else 0)
+                           if task.early_prepare else {}),
                         first_lead_s=max(first) * task.dt if len(first) else None,
                         lock_lead_s=max(locks) * task.dt if len(locks) else None,
                         late_swing_proxy=int(
@@ -152,6 +155,12 @@ def run(args):
         writer = csv.DictWriter(f, fieldnames=out[0], lineterminator="\n")
         writer.writeheader()
         writer.writerows(out)
+    for mode in modes:
+        rows = [r for r in out if r["mode"] == mode]
+        seen = [r for r in rows if r["first_lead_s"] is not None]
+        print(f"{mode}: legal {sum(r['legal_return'] for r in rows)}/{len(rows)} overall, "
+              f"{sum(r['legal_return'] for r in seen)}/{len(seen)} with a public target, "
+              f"{len(rows) - len(seen)} without a packet")
 
 
 if __name__ == "__main__":

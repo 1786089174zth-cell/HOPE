@@ -25,19 +25,22 @@ CUTS = (-0.58, -0.44, -0.275, -0.12, 0.10)
 LANES = (4, 2, 0, 1, 5, 3)
 
 
-def side_preparation(clips, hold):
-    """Public FH/BH preparation shared by three strokes, with feet and base at ready."""
+def side_preparation(clips, hold, per_stroke=False):
+    """Partial public backswings with the feet and base at ready."""
     from .task import RIGHT_ARM
     import torch
 
-    ref = hold.expand(2, clips.shape[1], -1).clone()
-    # Use the common backswing only. Waiting for a style must never initiate a full swing.
+    count = len(clips) if per_stroke else 2
+    ref = hold.expand(count, clips.shape[1], -1).clone()
+    # Frame 45 is 300 ms before impact. A provisional stroke can prepare but cannot
+    # demand the forward swing or the committed step, even if no more packets arrive.
     frames = torch.arange(clips.shape[1], device=clips.device).clamp_max(45)
     joints = [2, 5, 8, *RIGHT_ARM]
-    for hand in range(2):
-        source = clips[hand::2].mean(0)[frames]
-        ref[hand, :, [13 + j for j in joints]] = source[:, [13 + j for j in joints]]
-        ref[hand, :45, [44 + j for j in joints]] = source[:45, [44 + j for j in joints]]
+    for i in range(count):
+        clip = clips[i] if per_stroke else clips[i::2].mean(0)
+        source = clip[frames]
+        ref[i, :, [13 + j for j in joints]] = source[:, [13 + j for j in joints]]
+        ref[i, :45, [44 + j for j in joints]] = source[:45, [44 + j for j in joints]]
     return ref
 
 
@@ -57,8 +60,10 @@ def flight_archive(name):
     return np.load(path)
 
 
-def load_bank(split, revised=False):
+def load_bank(split, revised=False, early_prepare=False):
     """Keep source row IDs and the unmodified public FT48 tuple. Replay IDs occupy a separate namespace."""
+    if early_prepare and not revised:
+        raise ValueError("Provisional strokes require the revised six-stroke teacher bank")
     manifest = json.loads((ASSETS / "manifest.json").read_text())
     if sha(FT48) != FT48_SHA or sha(ASSETS / "teachers.npz") != manifest["teachers_sha256"]:
         raise ValueError("FT48 source or six-stroke reference pair file differs from the manifest")
@@ -134,4 +139,18 @@ def load_bank(split, revised=False):
         with np.load(checks) as t:
             passed = t["mesh_legal"] & t["swept_legal"]
             reference &= np.isin(raw, t["raw"][passed])
+    if early_prepare and split == "train":
+        extra = ASSETS / "high_forehand_teachers_v3.npz"
+        contract = json.loads((ASSETS / "contract_v3.json").read_text())
+        if sha(extra) != contract["high_forehand_teachers_sha256"]:
+            raise ValueError("High forehand demonstrations differ from the v3 contract")
+        with np.load(extra) as t:
+            ix = np.searchsorted(raw, t["raw"])
+            if (np.any(ix >= len(raw)) or not np.array_equal(raw[ix], t["raw"])
+                    or not np.array_equal(family[ix], t["family"])
+                    or not (t["mesh_legal"] & t["swept_legal"]).all()):
+                raise ValueError("Each high forehand demonstration must match a certified training row")
+            for key in ("delta_q", "delta_dq", "waist"):
+                adapter[key][ix] = t[key]
+            reference[ix] = True
     return bank, adapter, raw, reference, len(prof), offset

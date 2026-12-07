@@ -89,7 +89,8 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    staged_six_ = architecture == "dual_body_mlp_causal_six_v2";
+    early_prepare_ = architecture == "dual_body_mlp_causal_six_v3";
+    staged_six_ = early_prepare_ || architecture == "dual_body_mlp_causal_six_v2";
     mixed_six_ = staged_six_ || architecture == "dual_body_mlp_causal_six_v1";
     causal_stream_ = mixed_six_ || architecture == "dual_body_mlp_causal_v2";
     if (causal_stream_) {
@@ -3493,6 +3494,14 @@ class PpOnnxPolicy {
   int causal_clear_packets() const { return causal_clear_; }
   bool mixed_six() const { return mixed_six_; }
   bool staged_six() const { return staged_six_; }
+  bool early_prepare() const { return early_prepare_; }
+  int stroke_observation(bool active, bool hand_locked, int side, int committed, int candidate) const {
+    if (!active) return 0;
+    if (committed) return committed;
+    if (early_prepare_) return -(candidate + (hand_locked ? 6 : 0));
+    if (staged_six_ && hand_locked) return side > 0 ? -1 : -2;
+    return 0;
+  }
   int style_clear_packets() const { return style_clear_; }
   bool style_clear(double y, double radius) const {
     return (style_cuts_.array() - y).abs().minCoeff() > radius;
@@ -3920,7 +3929,7 @@ class PpOnnxPolicy {
   bool dual_planner_stream_ = false, causal_stream_ = false;
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
-  bool mixed_six_ = false, staged_six_ = false;
+  bool mixed_six_ = false, staged_six_ = false, early_prepare_ = false;
   Eigen::VectorXd style_switch_leads_;
   int style_clear_ = 0;
   Eigen::VectorXd style_cuts_, style_lanes_, style_leads_;

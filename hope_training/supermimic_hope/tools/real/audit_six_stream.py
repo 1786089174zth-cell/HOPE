@@ -9,10 +9,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from supermimic_hope.core import mixed_six
-from supermimic_hope.core.causal_stream import timeline
+from supermimic_hope.core.causal_stream import contract_file, contract_sha256, timeline
 
 
-def audit(split, contract):
+def audit(split, contract, early_prepare=False):
     # Diagnostic only. Let every supported side through until the existing 40 ms freeze.
     observe_both = {**contract, "clear_packets": 1000, "style_lock_lead_s": [0.0] * 6}
     observe_both.pop("pose_lock_lead_s", None)
@@ -22,6 +22,7 @@ def audit(split, contract):
         "matched", "no_snapshot", "seen", "revised", "locked_on_first_tick",
         "wrong_first", "wrong_first_locked_correct", "locked_wrong", "style_locked", "correct_style", "hand_before_style",
         "wrong_first_later_correct_if_unlocked", "wrong_first_final_correct_if_unlocked",
+        "stroke_available_on_first_packet", "provisional_stroke_changed",
         "far_left_matched", "far_left_seen", "far_right_matched", "far_right_seen",
     ), 0)
     with mixed_six.flight_archive(split) as archive:
@@ -36,7 +37,7 @@ def audit(split, contract):
             strike = truth[i, 0]
             # Match CausalBank's 50 Hz observation horizon including the nominal strike tick.
             ticks = int(np.rint(strike / .02)) + 1
-            seq = timeline(events, contract, ticks=ticks)
+            seq = timeline(events, contract, ticks=ticks, early_prepare=early_prepare)
             visible = np.flatnonzero(seq[:, 9])
             counts["matched"] += 1
             counts["no_snapshot"] += int(len(flight) == 0)
@@ -46,6 +47,10 @@ def audit(split, contract):
                 continue
             first = visible[0]
             seen = seq[visible]
+            counts["stroke_available_on_first_packet"] += int(seen[0, 10] > 0 or (early_prepare and seen[0, 11] > 0))
+            if early_prepare:
+                chosen = np.where(seen[:, 10] > 0, seen[:, 10], seen[:, 11])
+                counts["provisional_stroke_changed"] += int(np.any(chosen != chosen[0]))
             counts["seen"] += 1
             counts["far_left_seen"] += int(y >= .5)
             counts["far_right_seen"] += int(y < -.8)
@@ -73,6 +78,7 @@ def audit(split, contract):
             counts["wrong_first_final_correct_if_unlocked"] += int((watch[-1, 1] <= contract["split_y"]) == correct_fh)
     return {
         **counts,
+        "no_public_command": counts["matched"] - counts["seen"],
         "stroke_lock_lead_median_s": float(np.median(style_leads)) if style_leads else None,
         "first_lead_median_s": float(np.median(lead)) if lead else None,
         "first_correct_lead_if_unlocked_median_s": float(np.median(correction_lead)) if correction_lead else None,
@@ -107,14 +113,17 @@ def compare_spin(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spin-binary", type=Path, help="Also compare racket solves using this native replay binary")
-    parser.add_argument("--legacy", action="store_true", help="Score the original single lock six-stroke contract")
+    version = parser.add_mutually_exclusive_group()
+    version.add_argument("--legacy", action="store_true", help="Score the original single lock six-stroke contract")
+    version.add_argument("--v2", action="store_true", help="Score the two-stage policy without first-packet preparation")
     args = parser.parse_args()
-    contract_path = mixed_six.ASSETS / ("contract.json" if args.legacy else "contract_v2.json")
+    early_prepare = not (args.legacy or args.v2)
+    contract_path = contract_file(mixed_six.ASSETS, revised=not args.legacy)
     config = json.loads(contract_path.read_text())
     result = {
-        "contract_sha256": mixed_six.sha(contract_path),
-        "regular_training": audit("train", config),
-        "heldout": audit("heldout", config),
+        "contract_sha256": contract_sha256(mixed_six.ASSETS, not args.legacy, early_prepare),
+        "regular_training": audit("train", config, early_prepare),
+        "heldout": audit("heldout", config, early_prepare),
     }
     if args.spin_binary:
         result["return_spin_ablation"] = compare_spin(args.spin_binary.resolve())

@@ -1,0 +1,5 @@
+{
+  "actor_architecture": "dual_body_mlp_causal_six_v3",
+  "calibration_sha256": "307fe9518feba855026c0eced5f72513385c93c75c28eeeffe3218841e11fbfe",
+  "high_forehand_teachers_sha256": "300731d3dfa91628c2f8e2708faed9949dfac601418f5fdcd70b5ee1fa5aa2af"
+}

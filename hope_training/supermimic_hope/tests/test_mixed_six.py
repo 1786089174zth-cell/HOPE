@@ -200,6 +200,49 @@ def test_revised_native_teacher_identity_and_mesh_certificate():
     assert not np.intersect1d(heldout, ids).size
 
 
+def test_provisional_stroke_follows_only_accepted_packets_until_commitment():
+    cfg = json.loads((mixed_six.ASSETS / "contract_v2.json").read_text())
+    events = np.zeros((10, 17))
+    events[:, [4, 7, 13, 14, 16]] = [1., .30, 1, 1.8, .7]
+    events[:, 0] = [0., .02, .04, .06, .08, .10, .12, .14, .18, .94]
+    events[:, 6] = cfg["home_y"] + np.array([-.29, -.26, -.08, -.07, -.31, .39, .38, .37, -.20, .48])
+    seq = timeline(events, cfg, early_prepare=True)
+    np.testing.assert_array_equal(seq[:, :11], timeline(events, cfg))
+    assert not seq[:2, 9:].any()
+    # FH to BH before the side is fixed, then left-load to step before the style is fixed.
+    np.testing.assert_array_equal(seq[2:6, 11], [1, 2, 6, 6])
+    np.testing.assert_array_equal(seq[2:6, 8], [0, 0, 0, -1])
+    assert seq[6, 1] == pytest.approx(-.07)  # the opposite side is now rejected
+    assert seq[7, 11] == 4 and seq[8, 10] == 0 and seq[9, 10] == 4
+    assert seq[11, 1] == pytest.approx(-.20) and seq[11, 10] == 4
+    assert seq[-1, 1] == pytest.approx(-.20)  # final 40 ms freeze
+    for i in range(1, len(events)):
+        tick = int(np.ceil((events[i, 0] + cfg["transport_s"] + cfg["solve_s"]) / .02 - 1e-8))
+        np.testing.assert_array_equal(timeline(events[:i], cfg, early_prepare=True)[:tick], seq[:tick])
+    late = events[:1].copy()
+    late[:, 4] = .16
+    assert timeline(late, cfg, early_prepare=True)[2, 10] == 1
+    assert not timeline(events[:0], cfg, early_prepare=True)[:, 9:].any()
+
+
+def test_high_forehand_teachers_match_training_rows_and_leave_evaluation_independent():
+    from supermimic_hope.core.causal_stream import contract_sha256
+    assets = mixed_six.ASSETS
+    assert contract_sha256(assets, True, True) != contract_sha256(assets, True)
+    bank, _, rows, supervised, count, _ = mixed_six.load_bank("train", True, True)
+    _, _, test_rows, _, _, _ = mixed_six.load_bank("heldout", True, True)
+    with np.load(assets / "high_forehand_teachers_v3.npz") as z:
+        ix = np.searchsorted(rows, z["raw"])
+        assert not np.intersect1d(test_rows, z["raw"]).size
+        assert (z["family"] == 0).all() and (z["mesh_legal"] & z["swept_legal"]).all()
+        assert np.array_equal(rows[ix], z["raw"]) and supervised[ix].all()
+    for y, vy in ((-.330, .286), (-.295, .255)):
+        position = bank["target_position_offset"][ix]
+        nearby = (abs(position[:, 1] - y) <= .05) & (abs(position[:, 2] - 1.056) <= .05)
+        nearby &= np.linalg.norm(bank["target_velocity"][ix] - [2.104, vy, .929], axis=1) <= .4
+        assert (nearby & (ix < count)).any() and (nearby & (ix >= count)).any()
+
+
 @pytest.mark.skipif(os.environ.get("SUPERMIMIC_GPU_AUDIT") != "1", reason="requires a MuJoCo-Warp task")
 def test_revised_sampler_and_pending_pose_use_public_packets():
     import torch
@@ -246,3 +289,71 @@ def test_revised_sampler_and_pending_pose_use_public_packets():
     after = task.tape()
     torch.testing.assert_close(after["ref"], before["ref"])
     torch.testing.assert_close(task.frame(s, zeros, after, noise=False), frame)
+
+
+@pytest.mark.skipif(os.environ.get("SUPERMIMIC_GPU_AUDIT") != "1", reason="requires a MuJoCo-Warp task")
+def test_first_packet_reference_and_physical_rewards_use_only_the_public_command():
+    import torch
+    from supermimic_hope.core.sim import SimCfg, WarpSim
+    from supermimic_hope.core.task import FourStrokeTask, TaskCfg, STRIKE_FRAME
+
+    cfg = TaskCfg(assets="assets/mixed_six_ft48", mixed_six_revised=True, mixed_six_early_prepare=True,
+                  causal_stream_probability=.4, minimum_lead=(.5, .6, .86, .64, .86, .74),
+                  complete_lead=(.58, .72, .86, .96, .86, .74), short_notice_probability=(0.,) * 6)
+    sim = WarpSim(12, "cuda:0", SimCfg(), seed=17)
+    task = FourStrokeTask(sim, cfg, seed=17)
+    task.reset(torch.arange(sim.N, device=sim.device))
+    table = task.causal.pose_tables[0]
+    trace, tick = ((table[..., 8] == 0) & (table[..., 11] == 1)).nonzero()[0]
+    task.causal_id[:] = trace
+    task.causal_pose.zero_()
+    task.causal_active.fill_(True)
+    task.k[:] = STRIKE_FRAME - tick
+    task.hold.zero_()
+    task._tape = None
+    before = task.tape()
+    s = sim.state().clone()
+    a = torch.zeros_like(task.q0)
+    actor_frame = task.frame(s, a, before, noise=False)
+    assert (actor_frame[:, 81] == -1).all() and before["side_preparing"].all()
+    assert not before["stroke_reference"].any()
+    frame = (STRIKE_FRAME - torch.round(before["obs_tts"] / task.dt)).long().clamp(0, 139)
+    torch.testing.assert_close(before["ref"], task.side_ready[0, frame])
+    task.row[:] = task.teacher_pools[1][0]  # private answer now says backhand
+    task.family[:] = task.q_family[task.row]
+    task._tape = None
+    tape = task.tape().copy()
+    torch.testing.assert_close(task.frame(s, a, tape, noise=False), actor_frame)
+    torch.testing.assert_close(tape["ref"], before["ref"])
+    assert (tape["public_face_sign"] == 1).all() and (tape["sign"] == -1).all()
+
+    s[:, 7:13] = 0
+    s[:, 44:] = 0
+    position, _, normal = task.racket(task.kin(s), tape["public_face_sign"])
+    tape.update(obs_tpos=position, obs_tvel=2 * normal, obs_tts=torch.zeros_like(task.notice))
+    assert not tape["direct"].any()
+    def terms(state):
+        return task.reward(state, a, a, tape, detail=True)[1]["terms"]
+
+    still = terms(s)
+    torch.testing.assert_close(still["direct_face"], torch.ones_like(task.notice), atol=2e-5, rtol=0)
+    assert not still["direct_arm"].any() and not still["direct_action"].any()
+    assert not still["stroke_imitation"].any()
+    backwards = s.clone()
+    backwards[:, 7:10] = -2 * normal
+    backwards.requires_grad_()
+    reverse = terms(backwards)["direct_drive"]
+    grad = torch.autograd.grad(reverse.sum(), backwards)[0][:, 7:10]
+    assert ((grad * normal).sum(-1) > 0).all()
+    forward = s.clone()
+    forward[:, 7:10] = 2 * normal
+    assert (reverse < still["direct_drive"]).all() and (still["direct_drive"] < terms(forward)["direct_drive"]).all()
+    tape["obs_tvel"] = -tape["obs_tvel"]
+    assert (terms(s)["direct_face"] < 1e-5).all()
+    tape["obs_tvel"] = 2 * normal
+    for key, value in (("goal_visible", 0.), ("in_hold", 1.), ("obs_tts", .5)):
+        saved = tape[key]
+        tape[key] = torch.full_like(saved, value)
+        scores = terms(s)
+        assert not scores["direct_face"].any() and not scores["direct_drive"].any()
+        tape[key] = saved

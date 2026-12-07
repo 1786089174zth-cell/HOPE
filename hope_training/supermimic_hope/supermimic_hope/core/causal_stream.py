@@ -17,20 +17,32 @@ def contract_file(data, revised=False):
     return data / ("contract_v2.json" if revised else "contract.json")
 
 
-def contract_sha256(data=DATA, revised=False):
-    return hashlib.sha256(contract_file(data, revised).read_bytes()).hexdigest()
+def contract_sha256(data=DATA, revised=False, early_prepare=False):
+    payload = contract_file(data, revised).read_bytes()
+    if early_prepare:
+        if not revised:
+            raise ValueError("Provisional strokes require the two-stage six-stroke calibration")
+        # Bind the new observation and teacher bank to the measured v2 packet calibration.
+        manifest = (data / "contract_v3.json").read_bytes()
+        if json.loads(manifest)["calibration_sha256"] != hashlib.sha256(payload).hexdigest():
+            raise ValueError("Six-stroke preparation calibration differs from the v3 contract")
+        payload = manifest
+    return hashlib.sha256(payload).hexdigest()
 
 
-def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0):
+def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0, early_prepare=False):
     """Evaluate only the latest arrived packet, on consecutive robot ticks since launch.
     No terminal ball state, correct side, true clock or final packet is an input.
-    Columns: xyz, requested velocity, estimated strike timestamp, radius, lock sign, visible.
+    Columns 8/9 are the hard side and visibility. Six-stroke columns 10/11 are the
+    committed stroke and (v3 only) the latest accepted provisional stroke, both one-based.
     """
     six = "style_cuts" in cfg
     two_stage = "style_switch_lead_s" in cfg
     style_count, candidate = 0, -1
     cuts = np.asarray(cfg.get("style_cuts", []))
-    out = np.zeros((ticks, 11 if six else 10), np.float32)
+    if early_prepare and not two_stage:
+        raise ValueError("Early preparation needs separately calibrated hand and stroke locks")
+    out = np.zeros((ticks, 10 + int(six) + int(early_prepare)), np.float32)
     arrivals = np.ceil((events[:, 0] + cfg["transport_s"] + cfg["solve_s"]) / dt - 1e-8).astype(int)
     packet = np.zeros(out.shape[1])
     cursor, confident, last_side = 0, 0, 0
@@ -68,6 +80,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                     clear_style = np.min(abs(cuts - y)) > radius
                     style_count = (1 + (style_count if candidate == style else 0)) if clear_style else 0
                     candidate = style
+                    if early_prepare:
+                        packet[11] = style + 1
         cursor = end
         if packet[9] and not packet[8]:
             y = packet[1]
@@ -94,7 +108,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
 
 
 class CausalBank:
-    def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None, revised=False):
+    def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None,
+                 revised=False, early_prepare=False):
         if split not in ("train", "heldout") or mode not in ("delayed", "immediate", "late"):
             raise ValueError("Unknown causal replay split or timing mode")
         if split == "train" and mode == "late":
@@ -126,7 +141,7 @@ class CausalBank:
                     raise ValueError(f"Causal archive row {rows[i]} outside configured four-stroke bank")
                 flight = archive_packets[offsets[i] : offsets[i + 1]]
                 events = flight[flight[:, 13] == 1]
-                seq = timeline(events, cfg, first_only, mode != "delayed")
+                seq = timeline(events, cfg, first_only, mode != "delayed", early_prepare=early_prepare)
                 strike = int(np.rint(truth[i, 0] / dt))
                 public = np.flatnonzero(seq[: strike + 1, 9])
                 sides = np.where(seq[public, 1] <= cfg["split_y"], 1, -1)
@@ -146,7 +161,7 @@ class CausalBank:
                 notice_leads.append(truth[i, 0] - public[0] * dt if len(public) else 0.0)
                 lock_leads.append(truth[i, 0] - locked[0] * dt if len(locked) else 0.0)
                 for pose in range(1, pose_count):
-                    other = timeline(events, cfg, first_only, mode != "delayed", pose=pose)
+                    other = timeline(events, cfg, first_only, mode != "delayed", pose=pose, early_prepare=early_prepare)
                     timed = other[np.clip(index, 0, len(other)-1)].copy()
                     timed[index < 0] = 0
                     timed[:, 6] -= strike * dt

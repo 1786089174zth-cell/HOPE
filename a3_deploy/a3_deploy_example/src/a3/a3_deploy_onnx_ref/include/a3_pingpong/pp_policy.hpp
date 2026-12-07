@@ -2587,9 +2587,8 @@ class PpPolicy {
         }
       }
       obs[76] = active ? causal_radius_ : 0.0;
-      obs[81] = active && causal_locked_ ? causal_style_code_ : 0.0;
-      if (active && onnx_.staged_six() && causal_locked_ && causal_style_code_ == 0)
-        obs[81] = causal_last_sign_ > 0 ? -1.0 : -2.0;
+      obs[81] = onnx_.stroke_observation(active, causal_locked_, causal_last_sign_,
+                                         causal_style_code_, causal_candidate_style_);
       if (!active && !natural_recovery_active_.load() && station_session_origin_set_) {
         obs.segment<3>(103) = Vec3(station_session_origin_w_.x()+0.465, station_session_origin_w_.y()-0.5975, 1.11)-st.base_pos_w;
         obs.segment<3>(106) = Vec3(1.925, 0., 0.65);
@@ -4375,7 +4374,7 @@ class PpPolicy {
       causal_candidate_style_ = 0;
       causal_style_code_ = 0;
       causal_last_sign_ = 0;
-      CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
+      CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, candidate.flight_id);
     }
     planner_frozen_command_seq_ = candidate.command_seq;
     planner_frozen_producer_epoch_ = candidate.producer_epoch;
@@ -5702,7 +5701,7 @@ class PpPolicy {
       causal_candidate_style_ = 0;
       causal_style_code_ = 0;
       causal_last_sign_ = 0;
-      CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_);
+      CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, snap.cmd.flight_id);
     }
     // A committed physical shot starts a fresh native tail. The previous shot's
     // HOME latch must not own this shot's pre-contact base target.
@@ -5781,7 +5780,7 @@ class PpPolicy {
   // fresh+valid, same side under the nearest-station heuristic (a planner re-side mid-swing
   // is ignored), locked-side band membership, speed cap, and a tts floor mirroring training's
   // midswing_resample_tts_floor so the final approach is not perturbed.
-  void CausalPacket_(double y, double lead) {
+  void CausalPacket_(double y, double lead, std::uint64_t flight) {
     causal_radius_ = onnx_.causal_radius(lead);
     const int side = y <= onnx_.causal_split() ? 1 : -1;
     const bool clear = std::abs(y - onnx_.causal_split()) > causal_radius_;
@@ -5789,6 +5788,9 @@ class PpPolicy {
     causal_last_sign_ = side;
     if (onnx_.staged_six()) {
       const int style = onnx_.stroke_code(y);
+      if (onnx_.early_prepare() && causal_style_code_ == 0 && style != causal_candidate_style_)
+        std::fprintf(stderr, "[pp stroke candidate] flight=%llu stroke=%d tts=%.3f y=%.3f radius=%.3f\n",
+                     static_cast<unsigned long long>(flight), style, lead, y, causal_radius_);
       causal_style_clear_count_ = onnx_.style_clear(y, causal_radius_)
           ? (style == causal_candidate_style_ ? causal_style_clear_count_ + 1 : 1) : 0;
       causal_candidate_style_ = style;
@@ -5886,7 +5888,7 @@ class PpPolicy {
       swing_dir_prev_ = planner_frozen_sign_ > 0 ? 1 : -1;
       swing_dir_.store(swing_dir_prev_);
       pending_swing_dir_.store(0);
-      CausalPacket_(pos_w.y()-station_session_origin_w_.y(), public_tts + clock_shift);
+      CausalPacket_(pos_w.y()-station_session_origin_w_.y(), public_tts + clock_shift, snap.cmd.flight_id);
     }
     ++planner_stream_revisions_;
     if (planner_stream_debug_ > 0) {

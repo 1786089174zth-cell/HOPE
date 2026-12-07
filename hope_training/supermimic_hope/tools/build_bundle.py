@@ -174,14 +174,16 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
             mixed = config["task"]["assets"] == "assets/mixed_six_ft48"
             directory = mixed_six.ASSETS if mixed else DATA
             revised = config["task"].get("mixed_six_revised", False)
-            if config["task"].get("causal_contract_sha256") != contract_sha256(directory, revised):
+            early_prepare = config["task"].get("mixed_six_early_prepare", False)
+            if config["task"].get("causal_contract_sha256") != contract_sha256(directory, revised, early_prepare):
                 raise ValueError("Causal bundle calibration differs from training")
             contract = json.loads(contract_file(directory, revised).read_text())
             updated["supermimic_actor_architecture"] = architecture
             if mixed:
                 updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v1"
                 if revised:
-                    updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v2"
+                    updated["supermimic_actor_architecture"] = (
+                        "dual_body_mlp_causal_six_v3" if early_prepare else "dual_body_mlp_causal_six_v2")
                     updated["causal_style_clear_packets"] = str(contract["style_clear_packets"])
                     updated["causal_style_switch_lead_s"] = ",".join(map(str, np.ravel(contract["style_switch_lead_s"])))
                 updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"

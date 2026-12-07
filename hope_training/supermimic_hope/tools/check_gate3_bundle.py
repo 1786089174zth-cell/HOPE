@@ -49,6 +49,8 @@ def main(argv=None):
     export_architecture = architecture
     if task["assets"] == "assets/mixed_six_ft48":
         export_architecture = "dual_body_mlp_causal_six_v2" if task.get("mixed_six_revised") else "dual_body_mlp_causal_six_v1"
+        if task.get("mixed_six_early_prepare"):
+            export_architecture = "dual_body_mlp_causal_six_v3"
     if meta.get("supermimic_actor_architecture", "single") != export_architecture:
         raise SystemExit("Bundle actor architecture differs from checkpoint")
     stream = payload["config"]["task"].get("planner_replay_probability", 0) > 0

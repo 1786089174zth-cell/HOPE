@@ -448,6 +448,7 @@ int main(int argc, char** argv) {
           << YAML::Key << "policy_abi" << YAML::Value << policy.policy_abi()
           << YAML::Key << "mixed_six_strokes" << YAML::Value << policy.mixed_six()
           << YAML::Key << "two_stage_stroke_lock" << YAML::Value << policy.staged_six()
+          << YAML::Key << "provisional_stroke_from_first_packet" << YAML::Value << policy.early_prepare()
           << YAML::Key << "causal_planner_stream" << YAML::Value << policy.causal_stream()
           << YAML::Key << "dual_planner_stream" << YAML::Value << policy.dual_planner_stream()
           << YAML::Key << "observation_dim" << YAML::Value << policy.obs_dim()
