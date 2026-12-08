@@ -36,6 +36,17 @@
 
 从第一批随机来球的每种动作选 12 条合格示范，用独立的 Python 网格回放器重算，72/72 条合法落台，最大落点差 4.06 微米。另抽 17 条与归档原生 Planner 核对，包数与有效性一致，数值最大绝对差 2.34e-12。最终代码的单球与批量接口在另外 48 条来球、983 个包上逐项一致。两项原有动作选择与示范配对回归通过。本次没有策略训练、闭环成功率评估或真机试验。
 
+在检出的仓库根目录，可以这样取回并校验已生成的题库。下列命令只处理数据。
+
+```sh
+asset=hope_training/whole_body_tracking/assets/mixed_six_ft48/expanded_planner_train_s17.tar.xz
+git lfs pull --include="$asset" origin
+echo "805da42abb123859698135785cbb721bb221261b062bda4cf1f3b76e6321c8d2  $asset" | sha256sum -c -
+mkdir -p "$HOME/.cache/hope/planner-flights-s17"
+tar -xJf "$asset" -C "$HOME/.cache/hope/planner-flights-s17"
+export HOPE_EXPANDED_PLANNER_BANK="$HOME/.cache/hope/planner-flights-s17/bank"
+```
+
 ## 复现
 
 发球初态取自 `wide_stroke_v26_urdf2_plane058_20261110/physical_tuple_bank.npz`，完整性按物理父题分区及逐条发球状态核对。仿真 900 Hz，相机 300 Hz、1 毫米噪声，指令按 30 毫秒传输和 5 毫秒求解延迟送到 50 Hz 控制时钟。生成分块为 512，末块保留余数。六动作使用训练侧 E10 示范初始化，每个通过组合都经历关节限位、扫掠首次合法回球、拍面网格首次合法回球及 1 厘米间隙检查。先运行生成、求解和打包，再运行训练入口检查。下面的 `RUN`、`REPLAY` 分别指运行目录与原生 Planner 可执行文件，`CFG` 指随附的 v3 配置。
