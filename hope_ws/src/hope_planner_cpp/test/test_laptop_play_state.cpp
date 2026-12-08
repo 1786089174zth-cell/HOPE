@@ -37,6 +37,24 @@ void arc(LaptopPlayState& c, int hz, Vec3 p, Vec3 v, double duration,
   }
 }
 
+TEST(LaptopPlayState, SameFlightReacquisitionInvalidatesFitsButPreservesShotIdentity) {
+  LaptopPlayState state;
+  const Vec3 p(2.30, -.7, .65), v(-3., 0., .8);
+  arc(state, 300, p, v, .11);
+  ASSERT_TRUE(state.incoming_flight());
+  EXPECT_FALSE(state.generation_preserves_shot());
+  state.input_unavailable("ball_pose_missing", 10'120'000'000);
+  ASSERT_TRUE(state.observation_missing());
+  EXPECT_TRUE(state.generation_preserves_shot());
+  const double resume = .22;
+  const Vec3 gravity(0., 0., -9.81);
+  arc(state, 300, p + v*resume + .5*gravity*resume*resume, v + gravity*resume, .11, resume);
+  EXPECT_TRUE(state.incoming_flight());
+  EXPECT_TRUE(state.generation_preserves_shot());
+  state.reset("frame_changed");
+  EXPECT_FALSE(state.generation_preserves_shot());
+}
+
 TEST(LaptopPlayState, StartupHeldAndMovingHeldRemainInvalid) {
   LaptopPlayState c;
   EXPECT_EQ(c.state(), PlayState::INVALID);

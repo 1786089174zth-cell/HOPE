@@ -144,6 +144,30 @@ TEST(IncomingTrajectory, MissDoesNotRearmOnSameIncomingBall) {
   EXPECT_EQ(trajectory.trajectory_epoch(), epoch);
 }
 
+TEST(IncomingTrajectory, ColdNearSideAndOccludedContinuationShareOneEpoch) {
+  auto config = test_config();
+  config.commit_gate_x = 2.2;
+  IncomingTrajectory trajectory(config);
+  int starts = 0, snapshots = 0;
+  auto feed = [&](double t, double x) {
+    const auto u = trajectory.observe(sample(t, x));
+    starts += u.incoming_started;
+    snapshots += u.snapshot_ready;
+  };
+  // No observed opponent-side frame. The original direction confirmations still apply.
+  for (int i = 0; i < 30; ++i) feed(1.0 + i * .005, 1.28 - i * .009);
+  ASSERT_EQ(starts, 1);
+  ASSERT_EQ(snapshots, 1);
+  feed(1.145, 1.019);  // Same exposure redelivered.
+  for (int i = 0; i < 20; ++i) feed(1.45 + i * .005, .48 - i * .009);
+  EXPECT_EQ(starts, 1);
+  EXPECT_EQ(snapshots, 1);
+  trajectory.reset_phase();  // Independently confirmed source or shot reset.
+  for (int i = 0; i < 30; ++i) feed(.1 + i * .005, 1.27 - i * .009);
+  EXPECT_EQ(starts, 2);
+  EXPECT_EQ(snapshots, 2);
+}
+
 TEST(IncomingTrajectory, SourceGapAllowsASeparateNewRally) {
   IncomingTrajectory trajectory(test_config());
   constexpr double dt = 1.0 / 360.0;

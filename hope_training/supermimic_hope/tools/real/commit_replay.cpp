@@ -1,12 +1,12 @@
-// When and with what prediction main's packetizer would have committed each incoming ball of a recorded ball
-// track: IncomingTrajectory + AdaptiveFlightCommit + BatchPhysicsEstimator + FutureContactPredictor (the copies
-// bundled with Supergate, native/planner, with the commit gate of tools/supergate/commit_gate.py), fed the
-// recorded samples in order. No robot, no simulator. Built and driven by commit_replay.py.
+// Replay the recorded camera stream through the production packetizer, estimator and predictor
+// from hope_ws/src/hope_planner_cpp. Built and driven by commit_replay.py.
 //
 //   commit_replay <return_physics.yaml> <ball_profile.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s> < in.bin > out.bin
 //
 // Optional first-valid or late-stream mode emits revisions and appends the racket
 // solve validity and requested vx,vy,vz (17 doubles per row).
+// Append --events to replay one continuous stream, poll on clock ticks (NaN positions), and
+// write starts, epochs and packet revisions to stderr as CSV.
 // first-valid-ft48-spin uses the same forecasts to isolate the field return-spin correction.
 // in: rows of 4 float64 in time order: time (s), ball position in the table frame (x from the robot's edge towards
 // the net, z of the ball's centre above the table top). out: one row of 13 float64 per commit: time of the
@@ -71,13 +71,14 @@ int main(int argc, char** argv) {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   const bool batch = argc == 10 && std::string(argv[9]) == "--batch";
+  const bool trace = argc == 10 && std::string(argv[9]) == "--events";
   const std::string mode = argc >= 9 ? argv[8] : "";
   const bool field_spin = mode == "first-valid-ft48-spin" || mode == "late-stream-ft48-spin";
   const bool field_estimator = field_spin || mode == "first-valid-ft48-estimator";
   const bool score_truth = mode == "score-truth";
   const bool stream = mode == "first-valid" || mode == "late-stream" || field_estimator;
-  if (argc != 8 && !(argc == 9 && (stream || score_truth)) && !(batch && stream)) {
-    std::fprintf(stderr, "usage: commit_replay <return.yaml> <ball.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s>\n");
+  if (argc != 8 && !(argc == 9 && (stream || score_truth)) && !((batch || trace) && stream)) {
+    std::fprintf(stderr, "usage: commit_replay <return.yaml> <ball.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s> [mode [--batch|--events]]\n");
     return 2;
   }
   const double plane = std::atof(argv[5]), gate = std::atof(argv[6]), lead = std::atof(argv[7]);
@@ -147,15 +148,18 @@ int main(int argc, char** argv) {
 
     std::vector<double> out;
     std::uint64_t sequence = 0;
-    Sample row;
-    while (next_sample(row)) {
-      hp::BallSample sample;
-      sample.source_time_s = row[0];
-      sample.source_time_ns = std::llround(row[0] * 1e9);
-      sample.position = hp::Vec3(row[1], row[2], row[3]);
-      sample.sequence = ++sequence;
-      auto update = incoming.observe(sample);
-      if (!update.snapshot_ready) continue;
+    // --events is a single persistent camera stream. NaN positions carry clock
+    // ticks during occlusions. The normal per-flight archive format is unchanged.
+    if (trace) std::fprintf(stderr, "time,event,epoch,revision\n");
+    auto handle = [&](double now, const hp::IncomingTrajectoryUpdate& update) {
+      auto event = [&](const char* kind, unsigned long long revision = 0) {
+        if (trace) std::fprintf(stderr, "%.9f,%s,%llu,%llu\n", now, kind,
+                                static_cast<unsigned long long>(incoming.trajectory_epoch()), revision);
+      };
+      if (update.source_epoch_reset) event("source_gap_or_reset");
+      if (update.incoming_started) event("start");
+      if (update.incoming_cancelled) event("cancel");
+      if (!update.snapshot_ready) return;
       hp::BatchPhysicsEstimator est(ball, ec, sc);
       hp::SpinEstimator spin(sc);
       for (std::size_t i = 0; i < update.snapshot.sample_count; i++) {
@@ -172,7 +176,7 @@ int main(int argc, char** argv) {
       }
       const double nan = std::nan("");
       const bool ok = state.valid && strike.valid;
-      out.insert(out.end(), {row[0], double(state.sample_count), state.sample_span_s, ok ? 1. : 0.,
+      out.insert(out.end(), {now, double(state.sample_count), state.sample_span_s, ok ? 1. : 0.,
                              ok ? strike.strike_source_time_s : nan,
                              ok ? strike.ball_position.x() : nan, ok ? strike.ball_position.y() : nan, ok ? strike.ball_position.z() : nan,
                              ok ? strike.ball_velocity.x() : nan, ok ? strike.ball_velocity.y() : nan, ok ? strike.ball_velocity.z() : nan,
@@ -190,8 +194,22 @@ int main(int argc, char** argv) {
             if (adjusted.valid) cmd = adjusted;
           }
         }
+        event(cmd.valid ? "valid_packet" : "invalid_packet",
+              update.snapshot.one_shot.flight_sequence >> 40);
         out.insert(out.end(), {cmd.valid ? 1. : 0., cmd.valid ? cmd.velocity.x() : nan,
                                cmd.valid ? cmd.velocity.y() : nan, cmd.valid ? cmd.velocity.z() : nan});
+      }
+    };
+    Sample row;
+    while (next_sample(row)) {
+      hp::BallSample sample;
+      sample.source_time_s = row[0];
+      sample.source_time_ns = std::llround(row[0] * 1e9);
+      sample.position = hp::Vec3(row[1], row[2], row[3]);
+      if (trace) handle(row[0], incoming.poll(row[0]));
+      if (sample.position.allFinite()) {
+        sample.sequence = ++sequence;
+        handle(row[0], incoming.observe(sample));
       }
     }
     return out;

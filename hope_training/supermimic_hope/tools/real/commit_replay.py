@@ -3,8 +3,8 @@
     python -I tools/real/commit_replay.py <dump dir> [<dump dir> ...] [--config gate,lead ...]     (hope container)
 
 ``<dump dir>`` holds ``mocap.npz`` (``dump_ball.py``) and ``shots.json`` (``shots.py``). The session's ball track
-is fed, sample by sample, to main's packetizer and predictor (``commit_replay.cpp``: the copies bundled with
-Supergate) once per configuration ``gate,lead``: the packetizer's ``commit_gate_x`` (``nan`` = at the net, as
+is fed, sample by sample, to the production packetizer and predictor built from
+``hope_ws/src/hope_planner_cpp`` once per configuration ``gate,lead``: the packetizer's ``commit_gate_x`` (``nan`` = at the net, as
 deployed) and ``adaptive_policy_lead_s`` (0.35 as deployed; the stroke is sent 0.055 s earlier than that). For
 every commit the predicted arrival at the strike plane (time, y, z) is compared with where the ball really was:
 the recorded track's last 50 ms before the racket (or before the plane, if it was not struck), carried to the

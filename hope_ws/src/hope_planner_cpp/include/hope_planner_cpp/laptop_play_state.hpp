@@ -52,6 +52,8 @@ class LaptopPlayState {
   bool ego_flight() const { return state_ == PlayState::RALLY || state_ == PlayState::SERVE; }
   bool return_confirmed() const { return return_flight_ && direction_ < 0; }
   std::uint64_t generation() const { return generation_; }
+  // A transport generation invalidates queued packets even when the physical shot continues.
+  bool generation_preserves_shot() const { return generation_preserves_shot_; }
   const std::string& reason() const { return reason_; }
   const std::string& forecast_advisory() const { return forecast_advisory_; }
   bool history_known() const { return history_known_; }
@@ -110,6 +112,7 @@ class LaptopPlayState {
   bool serve_armed_ = false;
   bool receive_armed_ = false, sample_usable_ = false;
   bool local_stopped_ = false;
+  bool generation_preserves_shot_ = false;
   bool input_missing_ = false;
   bool reacquiring_ = false;
   const char* sample_rejection_reason_ = "";

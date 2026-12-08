@@ -109,6 +109,7 @@ bool LaptopPlayState::may_forward() const {
 }
 
 void LaptopPlayState::clear_shot() {
+  generation_preserves_shot_ = false;
   reset_slow_rally();
   forecast_advisory_.clear();
   history_.clear();
@@ -152,6 +153,7 @@ void LaptopPlayState::pause_observations(const char* why) {
     forecast_advisory_.clear(); reset_slow_rally();
     low_ball_since_ = 0;
     boundary_time_ = last_source_ + kSourceTimeToleranceS;
+    generation_preserves_shot_ = true;
     ++generation_;
   }
   input_missing_ = true;
@@ -312,6 +314,7 @@ void LaptopPlayState::start(int direction, bool serve, bool continuing_shot) {
   const double observed_bounce_height = last_bounce_height_;
   const bool reached_receiving_half = reached_receiving_half_;
   clear_shot();
+  generation_preserves_shot_ = continuing_shot;
   if (continuing_shot) {
     striker_bounces_ = observed_striker_bounces;
     receiver_bounces_ = observed_bounces;
@@ -429,6 +432,7 @@ bool LaptopPlayState::accept_source_time(const BallSample& s) {
   const auto old_generation = generation_;
   if (state_ != PlayState::INVALID) pause_observations("source_clock_rebased");
   if (generation_ == old_generation) clear_shot();
+  generation_preserves_shot_ = false;  // The source clock changed epochs.
   candidate_.clear(); candidate_direction_ = rejected_direction_ = 0;
   candidate_since_ = 0; point_ended_ = neutral_seen_ = false;
   neutral_source_time_ = 0; last_source_ = 0; last_receipt_ = 0;

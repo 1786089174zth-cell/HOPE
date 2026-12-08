@@ -123,18 +123,22 @@ IncomingTrajectoryUpdate IncomingTrajectory::poll(double wall_time_s) noexcept {
   return update;
 }
 
-void IncomingTrajectory::reset_phase(bool keep_epoch) noexcept {
-  adopt_features();
+void IncomingTrajectory::clear_observations() noexcept {
+  last_source_time_s_ = -std::numeric_limits<double>::infinity();
   if (adaptive_commit_) adaptive_commit_->reset();
   if (first_bounce_) first_bounce_->reset();
   if (flight_spin_) flight_spin_->reset();
   if (own_bounce_) own_bounce_->reset();
-  phase_ = IncomingPhase::kSeekIncoming;
   pre_roll_count_ = 0;
   history_count_ = 0;
   incoming_confirmations_ = 0;
   outgoing_confirmations_ = 0;
-  last_source_time_s_ = -std::numeric_limits<double>::infinity();
+}
+
+void IncomingTrajectory::reset_phase(bool keep_epoch) noexcept {
+  adopt_features();
+  clear_observations();
+  phase_ = IncomingPhase::kSeekIncoming;
   net_cross_source_time_s_ = std::numeric_limits<double>::quiet_NaN();
   commit_source_time_s_ = std::numeric_limits<double>::quiet_NaN();
   current_segment_start_source_time_s_ =
@@ -406,8 +410,19 @@ IncomingTrajectoryUpdate IncomingTrajectory::observe(
 
   if (std::isfinite(last_source_time_s_)) {
     const double gap = sample.source_time_s - last_source_time_s_;
-    if (gap <= 0.0 || gap > config_.source_gap_reset_s) {
-      reset_phase(true);
+    if (gap == 0.0) return update;  // Ignore a retransmitted exposure.
+    if (gap < 0.0 || gap > config_.source_gap_reset_s) {
+      // A recognised ball reappearing downstream keeps its identity after an occlusion.
+      // Discard the stale fit and preserve its phase and revision sequence.
+      const bool continuing = gap > 0.0 && phase_ != IncomingPhase::kSeekIncoming &&
+          phase_ != IncomingPhase::kWaitOpponentReturn && pre_roll_count_ > 0 &&
+          sample.position.x() <= pre_roll_[pre_roll_count_ - 1].position.x() +
+                                 config_.opponent_side_margin_m;
+      if (continuing) {
+        clear_observations();
+      } else {
+        reset_phase(true);
+      }
       update.source_epoch_reset = true;
     }
   }
@@ -417,8 +432,7 @@ IncomingTrajectoryUpdate IncomingTrajectory::observe(
   update_direction_confirmations(slope);
 
   if (phase_ == IncomingPhase::kSeekIncoming) {
-    if (incoming_confirmations_ >= config_.direction_confirmations &&
-        opponent_side_visible()) {
+    if (incoming_confirmations_ >= config_.direction_confirmations) {
       start_incoming(
           seek_after_source_reset_ ? "source_epoch_incoming" : "initial_incoming",
           update);

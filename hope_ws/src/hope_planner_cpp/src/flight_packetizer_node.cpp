@@ -633,7 +633,8 @@ bool FlightPacketizerNode::sync_play_state() {
       play_state_.generation(), play_state_.may_forward());
   if (state_generation_ == play_state_.generation()) return false;
   state_generation_ = play_state_.generation();
-  trajectory_.reset_phase();
+  if (play_state_.generation_preserves_shot()) trajectory_.clear_observations();
+  else trajectory_.reset_phase();
   state_estimator_->reset(); state_spin_.reset();
   fit_bounce_time_ = -1e9;
   forecast_time_ = 0;

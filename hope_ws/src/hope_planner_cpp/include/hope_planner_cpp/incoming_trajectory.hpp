@@ -119,6 +119,8 @@ class IncomingTrajectory {
   void queue_features(IncomingTrajectoryConfig config, CommitPredictionConfig prediction);
   unsigned feature_mask() const noexcept;
   void reset_phase(bool keep_epoch = true) noexcept;
+  // Drop stale samples and fits while preserving this shot and its packet revisions.
+  void clear_observations() noexcept;
 
   IncomingPhase phase() const noexcept { return phase_; }
   std::uint64_t trajectory_epoch() const noexcept { return trajectory_epoch_; }
