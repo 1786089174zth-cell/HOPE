@@ -41,7 +41,7 @@ def build(binary=BINARY):
     if binary.exists() and binary.stat().st_mtime >= max(p.stat().st_mtime for p in deps):
         return
     binary.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["g++", "-std=c++20", "-O2", f"-I{planner / 'include'}", "-I/usr/include/eigen3", str(source),
+    subprocess.run(["g++", "-std=c++20", "-O2", "-fopenmp", f"-I{planner / 'include'}", "-I/usr/include/eigen3", str(source),
                     *map(str,sources), "-lyaml-cpp", "-o", str(binary)], check=True)
 
 

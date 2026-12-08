@@ -141,59 +141,60 @@ int main(int argc, char** argv) {
     return 0;
   }
   using Sample = std::array<double, 4>;
-  auto replay = [&](const std::vector<Sample>& samples) {
-  hp::IncomingTrajectory incoming(ic, cp);
-  incoming.set_prediction_x_hit(plane);
+  auto replay = [&](auto next_sample) {
+    hp::IncomingTrajectory incoming(ic, cp);
+    incoming.set_prediction_x_hit(plane);
 
-  std::vector<double> out;
-  std::uint64_t sequence = 0;
-  for (const auto& row : samples) {
-    hp::BallSample sample;
-    sample.source_time_s = row[0];
-    sample.source_time_ns = std::llround(row[0] * 1e9);
-    sample.position = hp::Vec3(row[1], row[2], row[3]);
-    sample.sequence = ++sequence;
-    auto update = incoming.observe(sample);
-    if (!update.snapshot_ready) continue;
-    hp::BatchPhysicsEstimator est(ball, ec, sc);
-    hp::SpinEstimator spin(sc);
-    for (std::size_t i = 0; i < update.snapshot.sample_count; i++) {
-      est.push(update.snapshot.samples[i]);
-      spin.push(update.snapshot.samples[i]);
-    }
-    if (field_estimator && update.snapshot.carried_spin.valid && update.snapshot.carried_spin.own_bounce)
-      est.set_free_flight_spin(update.snapshot.carried_spin.omega_rad_s);
-    const auto state = est.estimate();
-    hp::StrikeTarget strike;
-    if (state.valid) {
-      strike = stream ? predictor.predict(state, plane, spin.estimate(), update.snapshot.carried_spin)
-                      : predictor.predict(state, plane, spin.estimate());
-    }
-    const double nan = std::nan("");
-    const bool ok = state.valid && strike.valid;
-    out.insert(out.end(), {row[0], double(state.sample_count), state.sample_span_s, ok ? 1. : 0.,
-                           ok ? strike.strike_source_time_s : nan,
-                           ok ? strike.ball_position.x() : nan, ok ? strike.ball_position.y() : nan, ok ? strike.ball_position.z() : nan,
-                           ok ? strike.ball_velocity.x() : nan, ok ? strike.ball_velocity.y() : nan, ok ? strike.ball_velocity.z() : nan,
-                           ok ? double(strike.predicted_bounces) : nan, update.snapshot.one_shot.net_cross_source_time_s});
-    if (stream) {
-      auto cmd = racket.plan(strike, pc.target_land, pc.delta_t_flight);
-      if (field_spin && strike.valid) {
-        const auto& snapshot = update.snapshot;
-        const auto observation = hp::return_spin::observe(snapshot.samples.data(), snapshot.sample_count);
-        const auto input = hp::return_spin::inputs(strike, state, predictor, snapshot.carried_spin,
-                                                   observation, snapshot.latest_sample()->source_time_s);
-        if (input.in_domain) {
-          const auto adjusted = racket.plan(hp::return_spin::effective_target(strike, input),
-                                            pc.target_land, pc.delta_t_flight);
-          if (adjusted.valid) cmd = adjusted;
-        }
+    std::vector<double> out;
+    std::uint64_t sequence = 0;
+    Sample row;
+    while (next_sample(row)) {
+      hp::BallSample sample;
+      sample.source_time_s = row[0];
+      sample.source_time_ns = std::llround(row[0] * 1e9);
+      sample.position = hp::Vec3(row[1], row[2], row[3]);
+      sample.sequence = ++sequence;
+      auto update = incoming.observe(sample);
+      if (!update.snapshot_ready) continue;
+      hp::BatchPhysicsEstimator est(ball, ec, sc);
+      hp::SpinEstimator spin(sc);
+      for (std::size_t i = 0; i < update.snapshot.sample_count; i++) {
+        est.push(update.snapshot.samples[i]);
+        spin.push(update.snapshot.samples[i]);
       }
-      out.insert(out.end(), {cmd.valid ? 1. : 0., cmd.valid ? cmd.velocity.x() : nan,
-                             cmd.valid ? cmd.velocity.y() : nan, cmd.valid ? cmd.velocity.z() : nan});
+      if (field_estimator && update.snapshot.carried_spin.valid && update.snapshot.carried_spin.own_bounce)
+        est.set_free_flight_spin(update.snapshot.carried_spin.omega_rad_s);
+      const auto state = est.estimate();
+      hp::StrikeTarget strike;
+      if (state.valid) {
+        strike = stream ? predictor.predict(state, plane, spin.estimate(), update.snapshot.carried_spin)
+                        : predictor.predict(state, plane, spin.estimate());
+      }
+      const double nan = std::nan("");
+      const bool ok = state.valid && strike.valid;
+      out.insert(out.end(), {row[0], double(state.sample_count), state.sample_span_s, ok ? 1. : 0.,
+                             ok ? strike.strike_source_time_s : nan,
+                             ok ? strike.ball_position.x() : nan, ok ? strike.ball_position.y() : nan, ok ? strike.ball_position.z() : nan,
+                             ok ? strike.ball_velocity.x() : nan, ok ? strike.ball_velocity.y() : nan, ok ? strike.ball_velocity.z() : nan,
+                             ok ? double(strike.predicted_bounces) : nan, update.snapshot.one_shot.net_cross_source_time_s});
+      if (stream) {
+        auto cmd = racket.plan(strike, pc.target_land, pc.delta_t_flight);
+        if (field_spin && strike.valid) {
+          const auto& snapshot = update.snapshot;
+          const auto observation = hp::return_spin::observe(snapshot.samples.data(), snapshot.sample_count);
+          const auto input = hp::return_spin::inputs(strike, state, predictor, snapshot.carried_spin,
+                                                     observation, snapshot.latest_sample()->source_time_s);
+          if (input.in_domain) {
+            const auto adjusted = racket.plan(hp::return_spin::effective_target(strike, input),
+                                              pc.target_land, pc.delta_t_flight);
+            if (adjusted.valid) cmd = adjusted;
+          }
+        }
+        out.insert(out.end(), {cmd.valid ? 1. : 0., cmd.valid ? cmd.velocity.x() : nan,
+                               cmd.valid ? cmd.velocity.y() : nan, cmd.valid ? cmd.velocity.z() : nan});
+      }
     }
-  }
-  return out;
+    return out;
   };
   if (batch) {
     // Fixed-length camera tracks, with a fresh packetizer and clock for each flight.
@@ -206,17 +207,23 @@ int main(int argc, char** argv) {
       if (std::fread(track.data(), sizeof(Sample), track.size(), stdin) != track.size()) return 3;
     std::vector<std::vector<double>> results(header[0]);
     #pragma omp parallel for schedule(dynamic, 2)
-    for (int i = 0; i < static_cast<int>(tracks.size()); ++i) results[i] = replay(tracks[i]);
+    for (int i = 0; i < static_cast<int>(tracks.size()); ++i) {
+      std::size_t index = 0;
+      results[i] = replay([&](Sample& row) {
+        if (index == tracks[i].size()) return false;
+        row = tracks[i][index++];
+        return true;
+      });
+    }
     for (const auto& out : results) {
       std::uint32_t count = static_cast<std::uint32_t>(out.size() / 17);
       std::fwrite(&count, sizeof(count), 1, stdout);
       std::fwrite(out.data(), sizeof(double), out.size(), stdout);
     }
   } else {
-    Sample row;
-    std::vector<Sample> samples;
-    while (std::fread(row.data(), sizeof(double), 4, stdin) == 4) samples.push_back(row);
-    const auto out = replay(samples);
+    const auto out = replay([](Sample& row) {
+      return std::fread(row.data(), sizeof(double), 4, stdin) == 4;
+    });
     std::fwrite(out.data(), sizeof(double), out.size(), stdout);
   }
   return 0;

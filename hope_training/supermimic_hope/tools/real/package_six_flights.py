@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -77,7 +78,30 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
 
 
 def assemble(shards, destination, stages, selector_sha):
-    destination.mkdir(exist_ok=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    published = destination / "manifest.json"
+    if published.is_file():
+        meta = json.loads(published.read_text())
+        if meta["stages"] != stages or meta["selector_sha256"] != selector_sha:
+            raise ValueError(f"Another training bank is already published at {destination}")
+        for key, digest in meta["sha256"].items():
+            if sha(destination / (key + ".npy")) != digest:
+                raise ValueError(f"Published training array failed verification: {key}")
+        return
+    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
+        candidate = Path(staging) / "bank"
+        candidate.mkdir()
+        write_bank(shards, candidate, stages, selector_sha)
+        try:
+            candidate.rename(destination)
+        except OSError:
+            if not published.is_file():
+                raise
+            if (candidate / "manifest.json").read_bytes() != published.read_bytes():
+                raise ValueError(f"A different training bank was published at {destination}")
+
+
+def write_bank(shards, destination, stages, selector_sha):
     counts, totals, xyz = [], {}, {}
     for sh in shards:
         with np.load(sh) as z:
