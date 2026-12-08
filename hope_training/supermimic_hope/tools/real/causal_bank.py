@@ -46,7 +46,7 @@ def launches(count, seed, split, boundary=False):
         if boundary:
             valid &= abs(pos[:, 1] - SPLIT) <= 0.08
         families = range(2) if boundary else range(4)
-        rows = np.concatenate(
+        rows = np.flatnonzero(valid) if count is None else np.concatenate(
             [rng.choice(np.flatnonzero(valid & (f == i)), count, replace=False) for i in families]
         )
         # Place the whole launch on the fixed deploy plane as in table_replay's scene transform.
@@ -66,7 +66,7 @@ def launches(count, seed, split, boundary=False):
         )
 
 
-def camera_tracks(p, v, spin, noise_mm, seed):
+def camera_tracks(p, v, spin, noise_mm, seed, audit_flight=False):
     """PPQ004 flight, single physical table with finite edges, RK4 substeps; 300 Hz camera."""
     p, v, spin = p.copy(), v.copy(), spin.copy()
     cfg = yaml.safe_load((ASSETS / "ball_physics.yaml").read_text())
@@ -77,6 +77,8 @@ def camera_tracks(p, v, spin, noise_mm, seed):
     samples = [p + rng.normal(0, noise_mm / 1000, p.shape)]
     truth = np.full((len(p), 4), np.nan)
     incoming = np.full((len(p), 6), np.nan)
+    net_height = np.full(len(p), np.nan) if audit_flight else None
+    home_bounces = np.zeros(len(p), np.int16) if audit_flight else None
 
     def accel(vv):
         return (
@@ -117,6 +119,11 @@ def camera_tracks(p, v, spin, noise_mm, seed):
         v[hit, 2] *= -table["e_eff"]
         spin[hit, :2] += np.stack((dv[:, 1], -dv[:, 0]), axis=1) / (radius * cfg["ball"]["inertia_coeff"])
         p[hit, 2] = radius
+        if audit_flight:
+            net = (prev[:, 0] > 1.37) & (p[:, 0] <= 1.37)
+            frac_net = (prev[net, 0] - 1.37) / (prev[net, 0] - p[net, 0])
+            net_height[net] = prev[net, 2] + frac_net * (p[net, 2] - prev[net, 2])
+            home_bounces += hit & (p[:, 0] < 1.37) & ~np.isfinite(truth[:, 0])
         crossed = (prev[:, 0] > 0) & (p[:, 0] <= 0) & ~np.isfinite(truth[:, 0])
         frac = prev[crossed, 0] / (prev[crossed, 0] - p[crossed, 0])
         truth[crossed, 0] = (i - 1 + frac) * dt
@@ -125,7 +132,8 @@ def camera_tracks(p, v, spin, noise_mm, seed):
         incoming[crossed, 3:] = spin[crossed]
         if i % 3 == 0:
             samples.append(p + rng.normal(0, noise_mm / 1000, p.shape))
-    return np.stack(samples, axis=1), truth, incoming
+    result = np.stack(samples, axis=1), truth, incoming
+    return (*result, net_height, home_bounces) if audit_flight else result
 
 
 def replay_command(binary, mode):

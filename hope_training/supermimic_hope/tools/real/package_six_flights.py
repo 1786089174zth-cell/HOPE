@@ -1,0 +1,164 @@
+"""Package genuinely new flights whose actual public locks have a paired teacher for each ready pose."""
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from supermimic_hope.core import mixed_six as six
+from supermimic_hope.core.causal_stream import timeline
+from supermimic_hope.core.verified_strokes import StrokeSelector, TREE
+from supermimic_hope.core.task import STRIKE_FRAME
+from expand_six_flights import sha, save_shard
+
+DT = .02
+
+
+def pack(flight, ik, selector, cfg, old_stream, offset):
+    rows = flight["rows"] + offset
+    candidates = np.flatnonzero(flight["match"])
+    np.testing.assert_array_equal(ik["row"], rows[candidates])
+    keep = (ik["stage"] == 12).any(1) & ~np.isin(rows[candidates], old_stream)
+    truth, incoming, velocity, parent = (flight[k] for k in ("truth", "incoming", "target_velocity", "parent"))
+    offsets, packets = flight["offsets"], flight["packets"]
+    passed = ik["stage"] == 12
+    routes = selector.packet_routes(packets, cfg)
+    tables, locks, latest, notice, first_side, reverse, selected, captures = [], [], [], [], [], [], [], []
+    counters = dict(candidates=len(rows), physical=int(flight["physical"].sum()), scored=int(flight["score_ok"].sum()),
+                    timely=len(candidates), solved=int(passed.any(1).sum()), new_solved=int(keep.sum()),
+                    no_public_lock=0, locked_without_teacher=0)
+    poses = len(cfg["pose_lock_lead_s"])
+    for k in np.flatnonzero(keep):
+        i = candidates[k]
+        sl = slice(offsets[i], offsets[i+1])
+        valid = packets[sl, 13] == 1
+        events, predictions = packets[sl][valid], routes[sl][valid]
+        strike = int(np.rint(truth[i, 0] / DT))
+        # Only commands available at or before the contact tick can influence this sample.
+        countdown = strike - np.arange(STRIKE_FRAME + 1)
+        seqs = [timeline(events, cfg, ticks=strike + 1, pose=pose, early_prepare=True, routes=predictions)
+                for pose in range(poses)]
+        codes = np.array([int(seq[-1, 10]) for seq in seqs])
+        if (codes == 0).any():
+            counters["no_public_lock"] += 1
+            continue
+        if not passed[k, codes - 1].all():
+            counters["locked_without_teacher"] += 1
+            continue
+        pose_tables = np.stack([seq[countdown.clip(min=0)] for seq in seqs])
+        pose_tables[:, countdown < 0] = 0.
+        pose_tables[:, :, 6] -= strike*DT
+        tables.append(pose_tables)
+        seq = seqs[0]
+        public = np.flatnonzero(seq[:, 9])
+        sides = seq[public, 1] <= cfg["split_y"]
+        reverse.append(np.any(sides != sides[0]))
+        first_side.append(1 if int(seq[public[0], 11]) % 2 == 1 else -1)
+        notice.append(truth[i, 0] - public[0]*DT)
+        locks.append([truth[i, 0] - np.flatnonzero(s[:, 8])[0]*DT for s in seqs])
+        latest.append(codes - 1)
+        selected.append(k)
+        captures.append(strike)
+    sel = np.array(selected, dtype=int)
+    ix = candidates[sel]
+    n = len(ix)
+    return dict(row=rows[ix], parent=parent[ix], pos=np.column_stack((np.full(n,.58), truth[ix,2]+.4225,
+                    truth[ix,3]+.76)).astype("f4"), incoming=incoming[ix].astype("f4"), cmd=velocity[ix].astype("f4"),
+                arrival=truth[ix,0], contact_offset=(truth[ix,0]-np.asarray(captures)*DT).astype("f4"),
+                start=(np.minimum(STRIKE_FRAME, captures)*DT).astype("f4"), notice=np.asarray(notice,"f4"),
+                locks=np.asarray(locks,"f4").reshape(n,poses), codes=np.asarray(latest,"i1").reshape(n,poses),
+                first_side=np.asarray(first_side,"i1"), revision=np.asarray(reverse,bool),
+                parameters=ik["parameters"][sel], tables=np.asarray(tables,"f4").reshape(n,poses,STRIKE_FRAME+1,12),
+                counters=np.array(json.dumps(counters)))
+
+
+def assemble(shards, destination, stages, selector_sha):
+    destination.mkdir(exist_ok=True)
+    counts, totals, xyz = [], {}, {}
+    for sh in shards:
+        with np.load(sh) as z:
+            counts.append(len(z["row"]))
+            for k, v in json.loads(str(z["counters"])).items():
+                totals[k] = totals.get(k, 0) + v
+            if not xyz:
+                xyz = {k: (z[k].shape[1:], z[k].dtype) for k in z.files if k not in ("counters", "flight_sha", "ik_sha")}
+    if not sum(counts):
+        raise ValueError("No verified public flights")
+    arrays = {k: np.lib.format.open_memmap(destination / (k+".npy"), "w+", dtype, (sum(counts),*shape))
+              for k,(shape,dtype) in xyz.items()}
+    start = 0
+    for sh, n in zip(shards, counts):
+        with np.load(sh) as z:
+            for k, v in arrays.items():
+                v[start:start+n] = z[k]
+        start += n
+    for a in arrays.values():
+        a.flush()
+    rows, parents = arrays["row"], arrays["parent"]
+    if len(np.unique(rows)) != len(rows) or ((parents * 2654435761 % 4294967296) % 5 == 0).any():
+        raise ValueError("Duplicate launch or evaluation parent")
+    totals.update(added=len(rows), parents=len(np.unique(parents)),
+                  by_locked_ready_pose=[np.bincount(arrays["codes"][:,i], minlength=6).tolist() for i in range(arrays["codes"].shape[1])],
+                  by_verified_stroke=np.isfinite(arrays["parameters"][:,:,0]).sum(0).tolist())
+    meta = dict(version=1, totals=totals, stages=stages, selector_sha256=selector_sha,
+                calibration=sha(six.ASSETS / "contract_v2.json"), clock=sha(six.ASSETS / "contract_v3.json"),
+                motion=sha(six.ASSETS / "manifest.json"), sha256={k:sha(destination/(k+".npy")) for k in arrays})
+    tmp = destination / "manifest.tmp"
+    tmp.write_text(json.dumps(meta, indent=2))
+    os.replace(tmp, destination / "manifest.json")
+    print("complete", totals, "manifest sha256", sha(destination/"manifest.json"), flush=True)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run", type=Path)
+    args=parser.parse_args()
+    runs=args.run
+    output=runs/"packing"
+    output.mkdir(exist_ok=True)
+    manifest=json.loads((runs/"flights/manifest.json").read_text())
+    cfg=json.loads((six.ASSETS/"contract_v2.json").read_text())
+    old_stream=[]
+    with np.load(six.FT48) as z:
+        offset=len(z["qualified"])
+    for group in ("train", "train_boundary", "heldout"):
+        with six.flight_archive(group) as z:
+            old_stream.extend(z["rows"][z["match"]]+offset)
+    old_stream=np.unique(old_stream)
+    sel_sha=sha(TREE)
+    selector=StrokeSelector(sel_sha)
+    stages={k:sha(runs/k/"manifest.json") for k in ("flights","ik")}
+    context=dict(**stages,pack=sha(__file__),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
+                 timeline=sha(Path(timeline.__code__.co_filename)))
+    stamp=output/"context.json"
+    if stamp.exists() and json.loads(stamp.read_text())!=context:
+        raise ValueError("Packing context changed")
+    stamp.write_text(json.dumps(context,indent=2))
+    shards=[]
+    for number in range((manifest["candidates"]+manifest["chunk"]-1)//manifest["chunk"]):
+        flight=runs/"flights"/f"flight-{number:05d}.npz"
+        ik=runs/"ik"/f"ik-{number:05d}.npz"
+        while not ik.exists():
+            time.sleep(2)
+        dest=output/f"pack-{number:05d}.npz"
+        shards.append(dest)
+        if dest.exists():
+            with np.load(dest) as z:
+                if str(z["flight_sha"])!=sha(flight) or str(z["ik_sha"])!=sha(ik):
+                    raise ValueError(f"Package inputs changed: {dest}")
+            continue
+        with np.load(flight) as z, np.load(ik) as t:
+            if str(t["flight_sha"])!=sha(flight):
+                raise ValueError(f"IK input differs: {ik}")
+            part=pack(z,t,selector,cfg,old_stream,offset)
+        save_shard(dest,**part,flight_sha=np.array(sha(flight)),ik_sha=np.array(sha(ik)))
+        print(number,"ready",len(part["row"]),part["counters"],flush=True)
+    assemble(shards,runs/"bank",stages,sel_sha)
+
+
+if __name__=="__main__":
+    main()

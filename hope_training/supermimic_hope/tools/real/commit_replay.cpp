@@ -28,6 +28,12 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include <array>
+#include <cstdint>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace hp = hope_planner_cpp;
 
@@ -60,12 +66,17 @@ static hp::FutureContactConfig future_config(YAML::Node n) {
 }
 
 int main(int argc, char** argv) {
-  const std::string mode = argc == 9 ? argv[8] : "";
+#ifdef _WIN32
+  _setmode(_fileno(stdin), _O_BINARY);
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
+  const bool batch = argc == 10 && std::string(argv[9]) == "--batch";
+  const std::string mode = argc >= 9 ? argv[8] : "";
   const bool field_spin = mode == "first-valid-ft48-spin" || mode == "late-stream-ft48-spin";
   const bool field_estimator = field_spin || mode == "first-valid-ft48-estimator";
   const bool score_truth = mode == "score-truth";
   const bool stream = mode == "first-valid" || mode == "late-stream" || field_estimator;
-  if (argc != 8 && !(argc == 9 && (stream || score_truth))) {
+  if (argc != 8 && !(argc == 9 && (stream || score_truth)) && !(batch && stream)) {
     std::fprintf(stderr, "usage: commit_replay <return.yaml> <ball.yaml> <packetizer.yaml> <planner.yaml> <plane_x> <gate_x|nan> <policy_lead_s>\n");
     return 2;
   }
@@ -129,13 +140,14 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  using Sample = std::array<double, 4>;
+  auto replay = [&](const std::vector<Sample>& samples) {
   hp::IncomingTrajectory incoming(ic, cp);
   incoming.set_prediction_x_hit(plane);
 
   std::vector<double> out;
-  double row[4];
   std::uint64_t sequence = 0;
-  while (std::fread(row, sizeof(double), 4, stdin) == 4) {
+  for (const auto& row : samples) {
     hp::BallSample sample;
     sample.source_time_s = row[0];
     sample.source_time_ns = std::llround(row[0] * 1e9);
@@ -181,6 +193,31 @@ int main(int argc, char** argv) {
                              cmd.valid ? cmd.velocity.y() : nan, cmd.valid ? cmd.velocity.z() : nan});
     }
   }
-  std::fwrite(out.data(), sizeof(double), out.size(), stdout);
+  return out;
+  };
+  if (batch) {
+    // Fixed-length camera tracks, with a fresh packetizer and clock for each flight.
+    // Output is a packet count and the 17-column packet matrix for every input flight.
+    std::uint32_t header[2];
+    if (std::fread(header, sizeof(*header), 2, stdin) != 2 || header[0] > 8192 ||
+        header[1] > 4096 || header[1] == 0) return 3;
+    std::vector<std::vector<Sample>> tracks(header[0], std::vector<Sample>(header[1]));
+    for (auto& track : tracks)
+      if (std::fread(track.data(), sizeof(Sample), track.size(), stdin) != track.size()) return 3;
+    std::vector<std::vector<double>> results(header[0]);
+    #pragma omp parallel for schedule(dynamic, 2)
+    for (int i = 0; i < static_cast<int>(tracks.size()); ++i) results[i] = replay(tracks[i]);
+    for (const auto& out : results) {
+      std::uint32_t count = static_cast<std::uint32_t>(out.size() / 17);
+      std::fwrite(&count, sizeof(count), 1, stdout);
+      std::fwrite(out.data(), sizeof(double), out.size(), stdout);
+    }
+  } else {
+    Sample row;
+    std::vector<Sample> samples;
+    while (std::fread(row.data(), sizeof(double), 4, stdin) == 4) samples.push_back(row);
+    const auto out = replay(samples);
+    std::fwrite(out.data(), sizeof(double), out.size(), stdout);
+  }
   return 0;
 }
