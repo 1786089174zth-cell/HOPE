@@ -1,0 +1,60 @@
+{
+  "A": {
+    "regular": 160560,
+    "revision": 3726,
+    "union": 160647,
+    "teacher": 155595,
+    "base_traces": 2357,
+    "expanded_regular": 158291,
+    "expanded_teachers": 154252,
+    "train_packet_sha": "c43ecb7a31dd1d3ec692f0283776d0b29d2c0bfc37ea1bee15663a403038e638",
+    "boundary_packet_sha": "42533c46a4fa380a92230ef60122410e69d1312603a60fb42d20dd15a2e9ad53"
+  },
+  "B": {
+    "regular": 160560,
+    "revision": 3768,
+    "union": 160679,
+    "teacher": 156155,
+    "base_traces": 2389,
+    "expanded_regular": 158291,
+    "expanded_teachers": 154252,
+    "train_packet_sha": "3577a91f085cd1c146e56ec33b1115238c0c176f669b970245c7cd3ce108fa64",
+    "boundary_packet_sha": "318cb9fae99461be4c3cc31d14f0d62b825f33e79638a02477eedb9140307770"
+  },
+  "archived_train": {
+    "rows": 3456,
+    "unique": 3448,
+    "changed": 1179,
+    "unique_changed": 1177
+  },
+  "archived_train_matched": {
+    "rows": 3308,
+    "unique": 3300,
+    "changed": 1133,
+    "unique_changed": 1131
+  },
+  "drawable_base": {
+    "rows": 2389,
+    "unique": 2388,
+    "changed": 753,
+    "unique_changed": 753,
+    "actor_first_gained": 753,
+    "unique_actor_first_gained": 753
+  },
+  "old_drawable_base": {
+    "rows": 2357,
+    "unique": 2356,
+    "changed": 721,
+    "unique_changed": 721,
+    "actor_first_gained": 721,
+    "unique_actor_first_gained": 721
+  },
+  "new_drawable_base": {
+    "rows": 2389,
+    "unique": 2388,
+    "changed": 753,
+    "unique_changed": 753,
+    "actor_first_gained": 753,
+    "unique_actor_first_gained": 753
+  }
+}

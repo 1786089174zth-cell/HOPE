@@ -1,0 +1,22 @@
+{
+  "old": {
+    "physical_strokes": 6,
+    "identified": 6,
+    "missed": [],
+    "duplicate": 0,
+    "duplicate_ids": [],
+    "false_starts": 0,
+    "published_packets": 117,
+    "wrong_stroke_revisions": 0
+  },
+  "new": {
+    "physical_strokes": 6,
+    "identified": 6,
+    "missed": [],
+    "duplicate": 0,
+    "duplicate_ids": [],
+    "false_starts": 0,
+    "published_packets": 117,
+    "wrong_stroke_revisions": 0
+  }
+}

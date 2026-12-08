@@ -1,0 +1,69 @@
+{
+  "release_code_commit": "def9f9e28f896fa4a3dbf6ae0cc043ac21923948",
+  "base_commit": "d75179b103d53d822cf229342f503babe61ffcce",
+  "ready_pose_commit": "9c7a8dd",
+  "physical_source": "980cc50b9e12e2b37340d80f7f5e51b56ea5754f696cf39bef748ffc0333440a",
+  "diagnosis_zip_sha256": "59a40adfab31333b83b27ee128831f82ed3b5104fd24762d9432df7b7fa7cacb",
+  "portable_replay": {
+    "A": {
+      "continuous": {
+        "attempts": 852,
+        "contacts": 562,
+        "legal_returns": 519
+      },
+      "checkpoint_sha256": "164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281",
+      "per_row_and_states_equal": true
+    },
+    "B": {
+      "continuous": {
+        "attempts": 852,
+        "contacts": 814,
+        "legal_returns": 736
+      },
+      "checkpoint_sha256": "164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281",
+      "per_row_and_states_equal": true
+    }
+  },
+  "byte_identical_regeneration": {
+    "heldout": "d0a62900893cca04b0bbfafc86a163848136dd32ce7e8885afdedf5cf840c871",
+    "heldout_late": "56dff0d4c5358570a5b468cd33b4da223bbc7310b1b7a3787120849611e8c302",
+    "train": "3577a91f085cd1c146e56ec33b1115238c0c176f669b970245c7cd3ce108fa64",
+    "train_boundary": "318cb9fae99461be4c3cc31d14f0d62b825f33e79638a02477eedb9140307770"
+  },
+  "release_expanded_shards": 618,
+  "release_expanded_rows": 158291,
+  "ctest": {
+    "test_adaptive_flight_commit": {
+      "tests": 18,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0
+    },
+    "test_flight_packet_pipeline": {
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0
+    },
+    "test_incoming_trajectory": {
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0
+    },
+    "test_laptop_play_state": {
+      "tests": 58,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0
+    },
+    "test_planner_node_turn_guard": {
+      "tests": 28,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0
+    }
+  },
+  "training_updates": 0,
+  "video_sha256": "d1805eef774af77eb463ef7fc2875ba435202615796a4f076df6fe6e8d65b33b"
+}

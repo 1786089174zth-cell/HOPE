@@ -1,0 +1,38 @@
+{
+  "heldout": {
+    "sha256": "d0a62900893cca04b0bbfafc86a163848136dd32ce7e8885afdedf5cf840c871",
+    "old_sha256": "bc4b97343429720955ebb7043ef0fce0a4c4e648cd5aa24a4c27fa7eb59e1a86",
+    "rows": 896,
+    "changed": 285,
+    "gained": 285,
+    "matched": 852,
+    "matched_changed": 270
+  },
+  "train": {
+    "sha256": "3577a91f085cd1c146e56ec33b1115238c0c176f669b970245c7cd3ce108fa64",
+    "old_sha256": "c43ecb7a31dd1d3ec692f0283776d0b29d2c0bfc37ea1bee15663a403038e638",
+    "rows": 2432,
+    "changed": 765,
+    "gained": 765,
+    "matched": 2293,
+    "matched_changed": 723
+  },
+  "train_boundary": {
+    "sha256": "318cb9fae99461be4c3cc31d14f0d62b825f33e79638a02477eedb9140307770",
+    "old_sha256": "42533c46a4fa380a92230ef60122410e69d1312603a60fb42d20dd15a2e9ad53",
+    "rows": 1024,
+    "changed": 414,
+    "gained": 414,
+    "matched": 1015,
+    "matched_changed": 410
+  },
+  "heldout_late": {
+    "sha256": "56dff0d4c5358570a5b468cd33b4da223bbc7310b1b7a3787120849611e8c302",
+    "old_sha256": "ac9c9cac5948962aeaadca2722d5d705863ac8dd790170bba5b26359f7597637",
+    "rows": 896,
+    "changed": 285,
+    "gained": 285,
+    "matched": 852,
+    "matched_changed": 270
+  }
+}

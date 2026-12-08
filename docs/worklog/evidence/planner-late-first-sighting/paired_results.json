@@ -1,0 +1,154 @@
+{
+  "initial_state_sha256_le_f32": "3b50f06c87ae1da38ffca435581eadece3727527949304c055a303d8e5de8212",
+  "order_sha256_le_i64": "1a5aa34f81c464b6da8a8071dc810e11e67bc50ce945a747c5dfd3b62f2cda5a",
+  "all": {
+    "count": 852,
+    "contact": {
+      "A": 562,
+      "B": 814,
+      "gain": 253,
+      "loss": 1
+    },
+    "legal": {
+      "A": 519,
+      "B": 736,
+      "gain": 217,
+      "loss": 0
+    }
+  },
+  "old_visible": {
+    "count": 581,
+    "contact": {
+      "A": 556,
+      "B": 556,
+      "gain": 0,
+      "loss": 0
+    },
+    "legal": {
+      "A": 519,
+      "B": 519,
+      "gain": 0,
+      "loss": 0
+    }
+  },
+  "old_silent": {
+    "count": 271,
+    "contact": {
+      "A": 6,
+      "B": 258,
+      "gain": 253,
+      "loss": 1
+    },
+    "legal": {
+      "A": 0,
+      "B": 217,
+      "gain": 217,
+      "loss": 0
+    }
+  },
+  "newly_visible": 270,
+  "still_silent": [
+    864802
+  ],
+  "diagnostic_differences": [],
+  "checkpoint": {
+    "checkpoint": "/home/tianhe/ppq004-view/supermimic-runs/hope-six-expanded-s17-100k-2NCIIb/final_65205.pt",
+    "iteration": 65205,
+    "actor": "actor_ema",
+    "seed": 17,
+    "sha256": "164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281",
+    "physics": "nominal native MuJoCo",
+    "scorer": "check_window_landing.score (1 ms mesh)",
+    "suites": {
+      "continuous": {
+        "attempts": 852,
+        "contacts": 814,
+        "legal_returns": 736
+      }
+    }
+  },
+  "q945347": {
+    "A": {
+      "native_valid_times_ms": [],
+      "first_policy_ms": "",
+      "accepted_revision_ms": [],
+      "contact_ms": null,
+      "truth_plane_ms": 802.167,
+      "action_code": 0,
+      "contact": 0,
+      "legal": 0,
+      "landing": null
+    },
+    "B": {
+      "native_valid_times_ms": [
+        83.333,
+        103.333,
+        123.333,
+        143.333,
+        163.333,
+        183.333,
+        203.333,
+        223.333,
+        243.333,
+        266.667,
+        286.667,
+        310.0,
+        330.0,
+        353.333,
+        373.333,
+        396.667,
+        486.667,
+        506.667,
+        530.0,
+        550.0,
+        573.333,
+        593.333,
+        616.667,
+        636.667,
+        660.0,
+        680.0,
+        703.333,
+        723.333,
+        746.667
+      ],
+      "first_policy_ms": 120,
+      "accepted_revision_ms": [
+        140,
+        160,
+        180,
+        200,
+        220,
+        240,
+        260,
+        280,
+        320,
+        340,
+        360,
+        380,
+        400,
+        420,
+        440,
+        540,
+        560,
+        580,
+        600,
+        620,
+        640,
+        660,
+        680,
+        700,
+        720,
+        740
+      ],
+      "contact_ms": 789.0,
+      "truth_plane_ms": 802.167,
+      "action_code": 3,
+      "contact": 1,
+      "legal": 1,
+      "landing": [
+        2.5207065183440363,
+        -0.46264063980624615
+      ]
+    }
+  }
+}

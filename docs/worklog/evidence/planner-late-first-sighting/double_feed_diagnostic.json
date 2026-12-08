@@ -1,0 +1,20 @@
+{
+  "old": {
+    "real": 6,
+    "identified": 6,
+    "missed": [],
+    "duplicate_starts": 0,
+    "false_starts": 0,
+    "strokes_with_valid_packet": 6,
+    "revisions": 112
+  },
+  "new": {
+    "real": 6,
+    "identified": 6,
+    "missed": [],
+    "duplicate_starts": 0,
+    "false_starts": 0,
+    "strokes_with_valid_packet": 6,
+    "revisions": 112
+  }
+}

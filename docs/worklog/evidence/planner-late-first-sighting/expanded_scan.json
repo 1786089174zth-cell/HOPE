@@ -1,0 +1,14 @@
+{
+  "shards": 618,
+  "camera_candidates": 316071,
+  "replayed": 158291,
+  "changed": 0,
+  "new_first": 0,
+  "old_first": 158291,
+  "new_first_total": 158291,
+  "old_native_packets": 4615188,
+  "new_native_packets": 4615188,
+  "bank_manifest_sha": "d5b5a7638e6620192495c411094411bfb2970e880660beddc418da1c4a0acaad",
+  "shard_noise": "[17, shard_number, 1]",
+  "source_permutation_sha": "90a43a0bb4806db1ca0b52cfb9ee6579eddf4bef19882dbb27a29f03d07de04f"
+}
