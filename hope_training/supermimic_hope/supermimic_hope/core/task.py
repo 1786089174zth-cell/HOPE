@@ -451,6 +451,7 @@ class TaskCfg:
     # A pinned per-question index restricts the training split to rows with any verified stroke.
     mixed_six_ik_sha256: str = ""
     verified_selector_sha256: str = ""  # v4; empty keeps historical checkpoint behavior
+    expanded_planner_sha256: str = ""  # train-only, hash of the external verified flight manifest
     ball_proximity: float = 6.0
     stroke_imitation: float = 3.0
     causal_contract_sha256: str = ""
@@ -920,6 +921,10 @@ class FourStrokeTask:
         self.mixed_offset = None
         self.selector = None
         train_eligible = None
+        expansion = None
+        if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train" and (
+                not cfg.verified_selector_sha256 or cfg.causal_lock_mode != "delayed" or cfg.planner_first_packet_only):
+            raise ValueError("Expanded flights require the verified selector and full delayed Planner stream")
         if cfg.verified_selector_sha256 and not (self.early_prepare and cfg.mixed_six_ik_sha256 and cfg.causal_stream_probability):
             raise ValueError("Verified selection requires the v3 mixed-six clock and eligibility index")
         self.heldout_ik_verified = None
@@ -942,6 +947,13 @@ class FourStrokeTask:
                 self.selector = StrokeSelector(cfg.verified_selector_sha256)
                 family = self.selector.predict(np.column_stack((pos[:, 1:], bank["target_velocity"]))).astype(np.int64)
                 pairs, params = teacher_arrays(cfg.planner_replay_split, raw, verified)
+                if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train":
+                    from .expanded_flights import ExpandedFlights
+                    expansion = ExpandedFlights(cfg.expanded_planner_sha256, cfg.verified_selector_sha256)
+                    bank, raw, family, pairs, params, train_eligible = expansion.merge_questions(
+                        bank, raw, family, pairs, params, train_eligible)
+                    keep = np.arange(len(raw))
+                    pos, lead = bank["target_position_offset"], bank["time_to_strike"]
                 chosen = pairs[keep, family]
                 teacher = chosen != 0
                 if train_eligible is not None and not np.array_equal(teacher, train_eligible):
@@ -991,6 +1003,8 @@ class FourStrokeTask:
                                      mixed_offset=self.mixed_offset, revised=self.revised, early_prepare=self.early_prepare,
                                      enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0,
                                      train_eligible=train_eligible, selector=self.selector, row_families=family)
+            if expansion is not None:
+                expansion.append_replays(self.causal, self.raw_bank_rows, self.dt)
             self.causal_id = torch.zeros(N, dtype=torch.long, device=dev)
             self.causal_pose = torch.full_like(self.causal_id, -1)
             self.causal_active = torch.zeros(N, dtype=torch.bool, device=dev)
