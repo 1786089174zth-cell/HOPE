@@ -359,8 +359,23 @@ def test_first_packet_reference_and_physical_rewards_use_only_the_public_command
     task.causal_id[:] = trace
     task.causal_pose.zero_()
     task.causal_active.fill_(True)
-    task.k[:] = STRIKE_FRAME - tick
     task.hold.zero_()
+    task.k.zero_()  # Live simulation, before the first public packet.
+    task._tape = None
+    waiting = task.tape()
+    assert waiting["idle"].all() and not waiting["in_hold"].any()
+    assert not waiting["stroke_reference"].any()
+    ready = waiting["ref"]
+    torch.testing.assert_close(ready, task.hold_ref.expand_as(ready))
+    lowered = ready.clone()
+    lowered[:, 13 + task.arm] = task.default_q[task.arm]
+    zero = torch.zeros_like(task.q0)
+    ready_terms = task.reward(ready, zero, zero, waiting, detail=True)[1]["terms"]
+    lowered_terms = task.reward(lowered, zero, zero, waiting, detail=True)[1]["terms"]
+    assert (ready_terms["body_pos"] > lowered_terms["body_pos"]).all()
+    assert not ready_terms["stroke_imitation"].any() and not lowered_terms["stroke_imitation"].any()
+
+    task.k[:] = STRIKE_FRAME - tick
     task._tape = None
     before = task.tape()
     s = sim.state().clone()

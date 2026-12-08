@@ -2113,6 +2113,9 @@ class FourStrokeTask:
             body_weight = 1 - tape["swing"][:,None]*self.upper
         if "stroke_reference" in tape:
             tracking = tape["stroke_reference"] + .35 * tape.get("side_preparing", 0.)
+            if self.mixed_six:
+                # Before the first visible command the public reference is the neutral ready pose.
+                tracking = torch.maximum(tracking, tape["idle"])
             body_weight = 1 - (1 - tracking[:, None]) * self.upper
         tracked = tracking_terms(s, bodies, ref, ref_bodies, self.track, self.feet,
                                  cfg.feet_position_std, cfg.root_height_std, cfg.feet_height_std,
