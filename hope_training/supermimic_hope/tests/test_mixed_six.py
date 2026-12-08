@@ -216,7 +216,21 @@ def test_heldout_training_loader_delivers_every_actor_visible_flight():
             np.testing.assert_array_equal(
                 bank.tables[j, :ticks, 8:].numpy(), seq[-ticks:, 8:][::-1]
             )
-        assert (bank.first_side != 0).sum().item() == 581
+        np.testing.assert_array_equal(bank.raw_rows[bank.first_side.numpy() == 0], [864802])
+
+
+def test_first_position_margin_latches_on_acceptance_for_one_flight():
+    cfg = json.loads((mixed_six.ASSETS / "contract_v2.json").read_text())
+    events = np.zeros((5, 17))
+    events[:, [4, 7, 13, 14, 16]] = [1.2, .30, 1, 1.8, .7]
+    events[:, 0] = [0, .02, .04, .06, .34]
+    upper = cfg["position_support"][1][3]
+    events[:, 6] = cfg["home_y"] + upper + np.array([.051, .045, .04, .025, .03])
+    events[1, 14] = 100.  # Position alone cannot override the velocity gate.
+    seq = timeline(events, cfg, early_prepare=True)
+    assert not seq[:4, 9].any()
+    assert np.all(seq[4:, 9] == 1)
+    np.testing.assert_allclose(seq[4:, 1], upper + .04)  # Also after the gap.
 
 
 def test_revised_hand_prepares_before_committing_to_a_same_side_style():

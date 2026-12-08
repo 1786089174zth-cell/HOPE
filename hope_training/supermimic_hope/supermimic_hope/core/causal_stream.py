@@ -9,6 +9,7 @@ import torch
 from .. import a3
 
 DATA = a3.REPO / "research/return_planner/dual_causal"
+FIRST_PACKET_POSITION_MARGIN_M = 0.05
 # Formerly zero previous-action channels of the two passive head motors in a 110-D frame.
 RADIUS_SLOT, LOCK_SLOT = (65 + i for i in a3.PASSIVE)
 
@@ -63,13 +64,15 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             velocity_ok = all(
                 box[2 * k] - 0.30 <= speed <= box[2 * k + 1] + 0.30 for k, speed in enumerate((vx, vy, vz))
             )
+            # Visibility latches only on acceptance and survives gaps within this flight.
+            margin = FIRST_PACKET_POSITION_MARGIN_M if six and not packet[9] else 0.0
             if (
                 velocity_ok
                 and remaining > 0
                 and (not packet[9] or packet[6] - now >= cfg["freeze_s"] - 1e-8)
                 and packet[8] in (0, side)
-                and bounds[2] <= y <= bounds[3]
-                and bounds[4] <= z <= bounds[5]
+                and bounds[2] - margin <= y <= bounds[3] + margin
+                and bounds[4] - margin <= z <= bounds[5] + margin
             ):
                 stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] else event[4]
                 packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, stamp]

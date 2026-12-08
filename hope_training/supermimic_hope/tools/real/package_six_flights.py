@@ -11,10 +11,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from supermimic_hope.core import mixed_six as six
-from supermimic_hope.core.causal_stream import timeline
+from supermimic_hope.core.causal_stream import FIRST_PACKET_POSITION_MARGIN_M, timeline
 from supermimic_hope.core.verified_strokes import StrokeSelector, TREE
 from supermimic_hope.core.task import STRIKE_FRAME
-from expand_six_flights import sha, save_shard
+from supermimic_hope.core.expanded_flights import file_sha as sha
+from expand_six_flights import save_shard
 
 DT = .02
 
@@ -82,7 +83,8 @@ def assemble(shards, destination, stages, selector_sha):
     published = destination / "manifest.json"
     if published.is_file():
         meta = json.loads(published.read_text())
-        if meta["stages"] != stages or meta["selector_sha256"] != selector_sha:
+        if (meta.get("first_packet_position_margin_m") != FIRST_PACKET_POSITION_MARGIN_M
+                or meta["stages"] != stages or meta["selector_sha256"] != selector_sha):
             raise ValueError(f"Another training bank is already published at {destination}")
         for key, digest in meta["sha256"].items():
             if sha(destination / (key + ".npy")) != digest:
@@ -128,7 +130,7 @@ def write_bank(shards, destination, stages, selector_sha):
     totals.update(added=len(rows), parents=len(np.unique(parents)),
                   by_locked_ready_pose=[np.bincount(arrays["codes"][:,i], minlength=6).tolist() for i in range(arrays["codes"].shape[1])],
                   by_verified_stroke=np.isfinite(arrays["parameters"][:,:,0]).sum(0).tolist())
-    meta = dict(version=1, totals=totals, stages=stages, selector_sha256=selector_sha,
+    meta = dict(version=2, first_packet_position_margin_m=FIRST_PACKET_POSITION_MARGIN_M, totals=totals, stages=stages, selector_sha256=selector_sha,
                 calibration=sha(six.ASSETS / "contract_v2.json"), clock=sha(six.ASSETS / "contract_v3.json"),
                 motion=sha(six.ASSETS / "manifest.json"), sha256={k:sha(destination/(k+".npy")) for k in arrays})
     tmp = destination / "manifest.tmp"

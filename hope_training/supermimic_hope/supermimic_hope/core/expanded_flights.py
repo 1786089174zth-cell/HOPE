@@ -8,6 +8,7 @@ import numpy as np
 import torch
 
 from . import mixed_six
+from .causal_stream import FIRST_PACKET_POSITION_MARGIN_M
 
 
 def file_sha(path):
@@ -25,7 +26,9 @@ class ExpandedFlights:
         if file_sha(path) != digest:
             raise ValueError(f"Expanded flight manifest differs from the training recipe: {path}")
         meta = json.loads(path.read_text())
-        if (meta["version"] != 1 or meta["selector_sha256"] != selector_digest
+        if meta.get("first_packet_position_margin_m") != FIRST_PACKET_POSITION_MARGIN_M:
+            raise ValueError("Expanded receiver tables must be rebuilt for the first-packet position margin")
+        if (meta["version"] != 2 or meta["selector_sha256"] != selector_digest
                 or meta["calibration"] != mixed_six.sha(mixed_six.ASSETS / "contract_v2.json")
                 or meta["clock"] != mixed_six.sha(mixed_six.ASSETS / "contract_v3.json")
                 or meta["motion"] != mixed_six.sha(mixed_six.ASSETS / "manifest.json")):

@@ -3728,7 +3728,7 @@ class PpPolicy {
   // external edge may depend on measured base error or READY/settle state.
   HitterPureTargetSupportCheck CheckHitterPureTargetSupport_(
       int clip, const Vec3& pos_w, const Vec3& vel_w, const Vec2& station,
-      const Vec3& base_pos, const Vec2& transition_anchor) const {
+      const Vec3& base_pos, const Vec2& transition_anchor, double first_packet_margin) const {
     HitterPureTargetSupportCheck out;
     if (clip < 0 || clip >= 2 || !pos_w.allFinite() || !vel_w.allFinite() ||
         !station.allFinite() || !base_pos.allFinite() ||
@@ -3754,8 +3754,8 @@ class PpPolicy {
         vel_in_hp_box_(clip, vel_w);
     out.ok = std::isfinite(out.base_step_m) &&
         std::isfinite(out.command_step_m) &&
-        pos_w[2] >= hp_z_band_[clip][0] - cfg_.gate_z_margin &&
-        pos_w[2] <= hp_z_band_[clip][1] + cfg_.gate_z_margin &&
+        pos_w[2] >= hp_z_band_[clip][0] - cfg_.gate_z_margin - first_packet_margin &&
+        pos_w[2] <= hp_z_band_[clip][1] + cfg_.gate_z_margin + first_packet_margin &&
         out.base_step_m <=
             cfg_.gate_station_step_max + cfg_.station_ready_y_max &&
         out.command_step_m <= cfg_.gate_station_step_max &&
@@ -5083,6 +5083,13 @@ class PpPolicy {
         planner_schema22_cold_tts_reported_flight_id_ = snap.cmd.flight_id;
       }
     }
+    // A rejected candidate never consumes the first-packet allowance. The consumed
+    // flight identity is recorded at engage and survives a gap in the mailbox.
+    constexpr double kFirstPacketPositionMarginM = 0.05;
+    const double first_packet_margin = onnx_.mixed_six() && snap.cmd.flight_id > 0 &&
+        !(planner_have_consumed_shot_ && planner_consumed_flight_id_ == snap.cmd.flight_id &&
+          planner_consumed_producer_epoch_ == snap.producer_epoch)
+        ? kFirstPacketPositionMarginM : 0.0;
     Vec2 station = Vec2::Zero();
     if (onnx_.is_hitter_pure_obs()) {
       station = onnx_.uses_build2_rapid_preempt_contract()
@@ -5117,7 +5124,7 @@ class PpPolicy {
       const auto& pos_box = onnx_.hp_pos_support_boxes()[eng_clip];
       if (onnx_.causal_stream() &&
           (!vel_w.allFinite() || !pos_w.allFinite() || !vel_in_hp_box_(eng_clip, vel_w) ||
-           pos_w.z() < pos_box[4] || pos_w.z() > pos_box[5] ||
+           pos_w.z() < pos_box[4] - first_packet_margin || pos_w.z() > pos_box[5] + first_packet_margin ||
            ((relative_target.y() <= onnx_.causal_split()) != (sign > 0)))) {
         set_planner_status_("causal_target_outside_support");
         return;
@@ -5125,7 +5132,7 @@ class PpPolicy {
       const bool x_supported = onnx_.is_fixed_home_contract()
           ? (relative_target[0] >= pos_box[0] && relative_target[0] <= pos_box[1])
           : std::fabs(relative_target[0] - reach_offset_clip_[eng_clip][0]) <= kFixedTargetToleranceM;
-      const double y_margin = onnx_.is_fixed_home_contract() ? 0. : kFixedTargetToleranceM;
+      const double y_margin = first_packet_margin + (onnx_.is_fixed_home_contract() ? 0. : kFixedTargetToleranceM);
       const Vec2 y_band = onnx_.has_qualified_position_support()
           ? Vec2(pos_box[2], pos_box[3]) : hp_y_band_[eng_clip];
       const auto effective_y = EffectiveLateralSupport(cfg_.empirical_lateral_support, eng_clip, {y_band[0], y_band[1]});
@@ -5253,7 +5260,7 @@ class PpPolicy {
             : (hold_station_set_ ? hold_station_w_ : Vec2(base_pos[0], base_pos[1]));
         const auto support = CheckHitterPureTargetSupport_(
             eng_clip, pos_w, vel_w, station, base_pos,
-            transition_anchor);
+            transition_anchor, first_packet_margin);
         const double base_step = support.base_step_m;
         const double command_step = support.command_step_m;
         // x-READINESS (see cfg.gate_station_x_max): x-locked models never trained an
