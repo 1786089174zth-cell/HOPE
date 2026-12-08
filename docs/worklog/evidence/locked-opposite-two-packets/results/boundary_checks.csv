@@ -1,0 +1,16 @@
+case,expected_confirm,actual_confirm,native_mismatch_ticks
+original,1,1,0
+generation_60ms,1,1,0
+generation_60.1ms,0,0,0
+YZ_30mm,1,1,0
+YZ_30.1mm,0,0,0
+absolute_hit_20ms,1,1,0
+absolute_hit_20.1ms,0,0,0
+lateral_50mm,1,1,0
+lateral_50.1mm,0,0,0
+invalid_after_confirmation_candidate_same_tick,0,0,0
+interrupted_invalid,0,0,0
+velocity_invalid,0,0,0
+expired,0,0,0
+only_one_independent_packet,0,0,0
+old_target_final_40ms,0,0,0

@@ -44,6 +44,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -4369,6 +4370,8 @@ class PpPolicy {
     if (onnx_.causal_stream()) {
       causal_locked_ = false;
       causal_pose_ = -1;
+      opposite_pending_.reset();
+      opposite_examined_revision_ = 0;
       causal_clear_count_ = 0;
       causal_style_clear_count_ = 0;
       causal_candidate_style_ = 0;
@@ -5703,6 +5706,8 @@ class PpPolicy {
     if (onnx_.causal_stream()) {
       causal_locked_ = false;
       causal_pose_ = -1;
+      opposite_pending_.reset();
+      opposite_examined_revision_ = 0;
       causal_clear_count_ = 0;
       causal_style_clear_count_ = 0;
       causal_candidate_style_ = 0;
@@ -5821,6 +5826,12 @@ class PpPolicy {
     if ((cfg_.shared_session_home && !cfg_.stream_shared_home) ||
         cfg_.target_frame == PpTargetFrame::kBodyOnce || !racket_in_) return;
     const auto snap = racket_in_->Latest();
+    const auto previous = opposite_pending_;
+    const bool same_flight = snap.producer_epoch == planner_frozen_producer_epoch_ &&
+                             snap.cmd.flight_id == planner_frozen_flight_id_;
+    const bool new_revision = same_flight && snap.cmd.revision_id > opposite_examined_revision_;
+    if (!same_flight || snap.invalid_after || new_revision) opposite_pending_.reset();
+    if (new_revision) opposite_examined_revision_ = snap.cmd.revision_id;
     if (cfg_.shared_session_home && !SharedHomeCommandMatches_(snap.cmd)) return;
     if ((cfg_.shared_session_home || onnx_.dual_planner_stream()) &&
         (snap.producer_epoch != planner_frozen_producer_epoch_ ||
@@ -5860,6 +5871,7 @@ class PpPolicy {
     const int c = clip_id_from_swing_sign((provisional || onnx_.verified_strokes()) ? snap.cmd.swing_sign : planner_frozen_sign_);
     const Vec2 tgt_xy(pos_w[0], pos_w[1]);
     const Vec2 base_xy(last_base_pos_[0], last_base_pos_[1]);
+    bool opposite = false;
     if (onnx_.dual_planner_stream()) {
       if (!station_session_origin_set_ || !pos_w.allFinite() || !vel_w.allFinite() ||
           (snap.cmd.swing_sign != 1.0 && snap.cmd.swing_sign != -1.0) ||
@@ -5869,7 +5881,8 @@ class PpPolicy {
       if (onnx_.verified_strokes() && causal_locked_) {
         const Vec3& velocity = cfg_.vel_cmd_box_center ? planner_frozen_vel_w_ : vel_w;
         const int code = onnx_.public_stroke_code(relative.y(), pos_w.z(), velocity);
-        if ((code % 2 ? 1 : -1) != causal_last_sign_) return;
+        opposite = (code % 2 ? 1 : -1) != causal_last_sign_;
+        if (opposite && (!confirm_opposite_ || !causal_style_code_ || !new_revision)) return;
       }
       const auto& box = onnx_.hp_pos_support_boxes()[c];
       if (onnx_.causal_stream() &&
@@ -5888,9 +5901,22 @@ class PpPolicy {
     // Same trained-vel-box membership as engage: a mid-swing refinement must not drag the
     // velocity command out of the trained envelope (keep the engage-gated value instead).
     if (!cfg_.vel_cmd_box_center && hp_vel_box_set_ && !vel_in_hp_box_(c, vel_w)) return;
+    if (opposite) {
+      if (std::abs(pos_w.y() - planner_frozen_pos_w_.y()) > .050 + 1e-12) return;
+      const double generated = snap.cmd.producer_wall_s;
+      const double strike = snap.cmd.strike_time;
+      const Vec2 yz(pos_w.y(), pos_w.z());
+      opposite_pending_ = OppositeSample{snap.cmd.revision_id, snap.last_invalid_event, generated, strike, yz};
+      // Both labels are locked. There is exactly one side opposite the locked hand.
+      // Nonqualifying packets clear the chain, and a fresh qualified packet can start the next pair.
+      if (!previous || snap.cmd.revision_id != previous->revision + 1 ||
+          snap.last_invalid_event != previous->invalid_event || generated <= previous->generated ||
+          generated > previous->generated + .060 + 1e-9 || (yz - previous->yz).norm() > .030 + 1e-12 ||
+          strike > previous->strike + .020 + 1e-9 || strike < previous->strike - .020 - 1e-9) return;
+    }
     const Vec3 stream_shift_w = pos_w - planner_frozen_pos_w_;
     planner_frozen_pos_w_ = pos_w;
-    if (!cfg_.vel_cmd_box_center) planner_frozen_vel_w_ = vel_w;  // box-center mode: vel stays pinned
+    if (!opposite && !cfg_.vel_cmd_box_center) planner_frozen_vel_w_ = vel_w;  // box-center mode: vel stays pinned
     planner_stream_command_seq_ = snap.cmd.command_seq;
     planner_frozen_revision_id_ = snap.cmd.revision_id;
     double clock_shift = 0.0;
@@ -5904,7 +5930,7 @@ class PpPolicy {
       planner_frozen_strike_time_ = snap.cmd.strike_time;
       planner_consumed_strike_time_ = snap.cmd.strike_time;
     }
-    if (onnx_.causal_stream()) {
+    if (onnx_.causal_stream() && !opposite) {
       planner_frozen_sign_ = snap.cmd.swing_sign;
       // Same flight, same clock. Only its provisional side changes.
       swing_dir_prev_ = planner_frozen_sign_ > 0 ? 1 : -1;
@@ -5921,6 +5947,15 @@ class PpPolicy {
                    stream_shift_w[0], stream_shift_w[1], stream_shift_w[2], 1000.0 * clock_shift);
     }
   }
+  struct OppositeSample {
+    std::uint64_t revision, invalid_event;
+    double generated, strike;
+    Vec2 yz;
+  };
+  std::optional<OppositeSample> opposite_pending_;
+  std::uint64_t opposite_examined_revision_ = 0;
+  bool confirm_opposite_ = std::getenv("HOPE_EXPERIMENT_TWO_PACKET") &&
+                           std::string(std::getenv("HOPE_EXPERIMENT_TWO_PACKET")) == "1";
   std::uint64_t planner_stream_command_seq_ = 0;
   std::uint64_t planner_stream_revisions_ = 0;
   double causal_radius_ = 0.;

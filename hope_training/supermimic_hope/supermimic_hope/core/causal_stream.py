@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 
 import numpy as np
 import torch
@@ -31,7 +32,17 @@ def contract_sha256(data=DATA, revised=False, early_prepare=False):
     return hashlib.sha256(payload).hexdigest()
 
 
-def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0, early_prepare=False, routes=None):
+def replay_revision_info(flight, cfg, dt=0.02):
+    """Retain invalid wire events that interrupt a pair, even between control ticks."""
+    valid = np.flatnonzero(flight[:, 13] == 1)
+    arrivals = np.ceil((flight[:, 0] + cfg["transport_s"] + cfg["solve_s"]) / dt - 1e-8).astype(int)
+    after = np.minimum(valid + 1, len(flight) - 1)
+    invalid_after = (flight[after, 13] != 1) & (arrivals[after] == arrivals[valid])
+    return dict(revision_ids=valid + 1, invalid_after=invalid_after)
+
+
+def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02, pose=0, early_prepare=False, routes=None,
+             revision_ids=None, invalid_after=None, audit=None):
     """Evaluate only the latest arrived packet, on consecutive robot ticks since launch.
     No terminal ball state, correct side, true clock or final packet is an input.
     Columns 8/9 are the hard side and visibility. Six-stroke columns 10/11 are the
@@ -47,6 +58,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     arrivals = np.ceil((events[:, 0] + cfg["transport_s"] + cfg["solve_s"]) / dt - 1e-8).astype(int)
     packet = np.zeros(out.shape[1])
     cursor, confident, last_side = 0, 0, 0
+    confirm_opposite = routes is not None and os.getenv("HOPE_EXPERIMENT_TWO_PACKET") == "1"
+    pending = None  # Local to this physical flight and measured starting pose.
     for tick in range(ticks):
         now = tick * dt
         end = np.searchsorted(arrivals, tick, side="right")
@@ -66,14 +79,34 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             )
             # Visibility latches only on acceptance and survives gaps within this flight.
             margin = FIRST_PACKET_POSITION_MARGIN_M if six and not packet[9] else 0.0
-            if (
+            supported = (
                 velocity_ok
                 and remaining > 0
                 and (not packet[9] or packet[6] - now >= cfg["freeze_s"] - 1e-8)
-                and packet[8] in (0, side)
                 and bounds[2] - margin <= y <= bounds[3] + margin
                 and bounds[4] - margin <= z <= bounds[5] + margin
-            ):
+            )
+            if confirm_opposite and packet[8] and packet[10] and packet[8] != side:
+                prev = pending
+                pending = None
+                rev = end if revision_ids is None else int(revision_ids[end - 1])
+                before = packet.copy() if audit is not None else None
+                decision = "reject"
+                if supported and (invalid_after is None or not invalid_after[end - 1]) and abs(y - packet[1]) <= .05 + 1e-12:
+                    pending = (rev, side, event[0], y, z, event[4])
+                    decision = "pending"
+                    if (prev is not None and rev == prev[0] + 1 and side == prev[1]
+                            and prev[2] < event[0] <= prev[2] + .060 + 1e-9
+                            and np.hypot(y - prev[3], z - prev[4]) <= .030 + 1e-12
+                            and abs(event[4] - prev[5]) <= .020 + 1e-9):
+                        packet[:3] = [cfg["plane_x"], y, z]
+                        packet[6] += np.clip(event[4] - packet[6], -.060, .060)
+                        decision = "confirm"
+                if audit is not None:
+                    audit.append((tick, rev, decision, end-1, before, packet.copy(), side, supported))
+            else:
+                pending = None
+            if supported and packet[8] in (0, side):
                 stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] else event[4]
                 packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, stamp]
                 radius_bin = np.searchsorted(cfg["lead_upper_s"], stamp - now)
@@ -161,7 +194,7 @@ class CausalBank:
                 flight = archive_packets[offsets[i] : offsets[i + 1]]
                 valid = flight[:, 13] == 1
                 events = flight[valid]
-                options = dict(early_prepare=early_prepare)
+                options = dict(early_prepare=early_prepare, **replay_revision_info(flight, cfg, dt))
                 if routes is not None:
                     options["routes"] = routes[offsets[i]:offsets[i + 1]][valid]
                     family[i] = row_families[bank_id]

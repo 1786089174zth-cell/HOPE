@@ -1,0 +1,16 @@
+{
+  "checkpoint": "/home/tianhe/ppq004-view/supermimic-runs/hope-six-expanded-s17-100k-2NCIIb/final_65205.pt",
+  "iteration": 65205,
+  "actor": "actor_ema",
+  "seed": 17,
+  "sha256": "164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281",
+  "physics": "nominal native MuJoCo",
+  "scorer": "check_window_landing.score (1 ms mesh)",
+  "suites": {
+    "continuous": {
+      "attempts": 852,
+      "contacts": 819,
+      "legal_returns": 738
+    }
+  }
+}

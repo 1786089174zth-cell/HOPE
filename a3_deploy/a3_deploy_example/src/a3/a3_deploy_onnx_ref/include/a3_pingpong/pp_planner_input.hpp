@@ -198,6 +198,7 @@ class PpRacketTargetInput {
     double valid_age_s = 1e9;    // local monotonic receipt age (control clock)
     double producer_age_s = 1e9; // cross-host wall age (audit only)
     double control_time_to_strike_s = -1e9; // monotonic absolute-deadline countdown
+    std::uint64_t last_invalid_event = 0;  // invalids between two control ticks also break confirmation
     bool invalid_after = false;  // an invalid arrived AFTER the newest valid
     std::uint64_t seq = 0;       // accepted packet or schema-2 command sequence
     std::uint64_t producer_epoch = 0; // coherent with cmd; zero for legacy schema 1
@@ -209,6 +210,7 @@ class PpRacketTargetInput {
     const double now_steady = PpNowSteadySec();
     std::lock_guard<std::mutex> lk(mu_);
     s.seq = seq_;
+    s.last_invalid_event = last_invalid_event_seq_;
     if (last_valid_receipt_steady_ < 0.0) return s;  // no valid yet
     s.has_valid = true;
     s.cmd = last_valid_;

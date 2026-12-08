@@ -1,0 +1,19 @@
+{
+  "hit": {
+    "A": 819,
+    "B": 823,
+    "gained": 4,
+    "lost": 0
+  },
+  "legal": {
+    "A": 738,
+    "B": 734,
+    "gained": 0,
+    "lost": 4
+  },
+  "encounter": 61,
+  "confirmed": 43,
+  "changed": 43,
+  "confirmations": 257,
+  "identical_trajectory": 809
+}
