@@ -1,0 +1,52 @@
+{
+  "691961": {
+    "ticks": 46,
+    "first_accepted_tick": 12,
+    "mismatch_ticks": []
+  },
+  "1044061": {
+    "ticks": 51,
+    "first_accepted_tick": 26,
+    "mismatch_ticks": []
+  },
+  "1044098": {
+    "ticks": 36,
+    "first_accepted_tick": 14,
+    "mismatch_ticks": []
+  },
+  "1044139": {
+    "ticks": 35,
+    "first_accepted_tick": 6,
+    "mismatch_ticks": []
+  },
+  "986941": {
+    "ticks": 33,
+    "first_accepted_tick": 8,
+    "mismatch_ticks": []
+  },
+  "1044177": {
+    "ticks": 49,
+    "first_accepted_tick": 31,
+    "mismatch_ticks": []
+  },
+  "y_min": {
+    "ticks": 26,
+    "first_accepted_tick": 6,
+    "mismatch_ticks": []
+  },
+  "y_max": {
+    "ticks": 26,
+    "first_accepted_tick": 6,
+    "mismatch_ticks": []
+  },
+  "z_min": {
+    "ticks": 26,
+    "first_accepted_tick": 6,
+    "mismatch_ticks": []
+  },
+  "z_max": {
+    "ticks": 26,
+    "first_accepted_tick": 6,
+    "mismatch_ticks": []
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "base": {
+    "train": {
+      "A": 2269,
+      "B": 2269,
+      "added": 0,
+      "removed": 0,
+      "common_changed_tables": 125
+    },
+    "train_boundary": {
+      "A": 120,
+      "B": 120,
+      "added": 1,
+      "removed": 1,
+      "common_changed_tables": 2
+    }
+  },
+  "expanded": {
+    "scanned": 158291,
+    "retained": 158281,
+    "removed": 10,
+    "removed_reason": {
+      "source_packaged": 158291,
+      "earlier_first": 8023,
+      "no_public_lock": 0,
+      "locked_without_teacher": 10,
+      "added": 158281,
+      "parents": 64431,
+      "by_locked_ready_pose": [
+        [
+          15684,
+          26103,
+          4846,
+          41813,
+          41563,
+          28272
+        ],
+        [
+          15738,
+          26089,
+          4650,
+          41852,
+          41657,
+          28295
+        ],
+        [
+          16271,
+          25561,
+          4688,
+          41800,
+          41682,
+          28279
+        ]
+      ],
+      "by_verified_stroke": [
+        59272,
+        128931,
+        40728,
+        125245,
+        44499,
+        111898
+      ]
+    },
+    "common_changed": {
+      "tables": 8013,
+      "codes": 18,
+      "notice": 8013,
+      "locks": 5768,
+      "first_side": 606,
+      "revision": 28,
+      "parameters": 0,
+      "arrival": 0,
+      "incoming": 0,
+      "cmd": 0,
+      "pos": 0,
+      "start": 0,
+      "contact_offset": 0,
+      "parent": 0
+    }
+  },
+  "train_loader": {
+    "A": {
+      "manifest": "d5b5a7638e6620192495c411094411bfb2970e880660beddc418da1c4a0acaad",
+      "base_traces": 2389,
+      "expanded": 158291,
+      "poses": 3,
+      "ticks": 61,
+      "actual_train_drawable": 160679,
+      "teacher_drawable": 156155,
+      "all_expanded_pose_tables_identical_to_pack": true,
+      "all_expanded_locks_paired": true,
+      "train_getter_examples": [
+        782168,
+        792256,
+        820339,
+        765753,
+        612382,
+        643968
+      ]
+    },
+    "B": {
+      "manifest": "dc3f78071382092513bbcb1b47b38c5b17d5e0e977b1f09b85b5e6ef39d7ac51",
+      "base_traces": 2389,
+      "expanded": 158281,
+      "poses": 3,
+      "ticks": 61,
+      "actual_train_drawable": 160669,
+      "teacher_drawable": 156133,
+      "all_expanded_pose_tables_identical_to_pack": true,
+      "all_expanded_locks_paired": true,
+      "train_getter_examples": [
+        782168,
+        792256,
+        820339,
+        765753,
+        612382,
+        643968
+      ]
+    }
+  },
+  "archive_sha256": "45a012555e7ca6ea45f4c5ae404ce27e3110446057b72fe184a058b01b547303",
+  "raw_shards": 618,
+  "raw_predictions": 4615188
+}

@@ -1,0 +1,28 @@
+{
+  "seed": 17,
+  "checkpoint_sha256": "164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281",
+  "iteration": 65205,
+  "attempts": 852,
+  "diagnostic_state_mismatches": 0,
+  "contact": {
+    "A": 814,
+    "B": 819,
+    "gained": [
+      691961,
+      1044061,
+      1044098,
+      1044139,
+      986941
+    ],
+    "lost": []
+  },
+  "legal": {
+    "A": 736,
+    "B": 738,
+    "gained": [
+      691961,
+      986941
+    ],
+    "lost": []
+  }
+}
