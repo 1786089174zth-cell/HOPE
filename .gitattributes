@@ -35,4 +35,5 @@ docs/worklog/evidence/supermimic-4090-a050-s17-35866/code/*.patch whitespace=-bl
 
 # Byte-hashed calibration and simulation contracts used by six-stroke training.
 hope_training/whole_body_tracking/assets/mixed_six_ft48/*.json text eol=lf
+docs/worklog/evidence/expanded-planner-flight-bank-s17/*.json -text
 a3_deploy/A3_MuJoCo_Sim/aimrt_mujoco_sim/src/models/bin/cfg/model/a3_pingpong/a3_pingpong.xml text eol=lf
