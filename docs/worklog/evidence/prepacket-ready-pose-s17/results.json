@@ -1,0 +1,398 @@
+{
+  "budget": {
+    "recorded_utc": "2026-12-08T20:24:34.993885+00:00",
+    "base_commit": "70781036795b8465045b95dcd3cc419fd51cd577",
+    "checkpoint": "/home/tianhe/ppq004-view/heldout-ema-check-N75GrH/62500/model_62500.pt",
+    "sha256": "6949eda41597c97d6ad64e11bdeea2f7ea24e6d29edab5476226204f569c071b",
+    "start_iteration": 62500,
+    "end_iteration": 63000,
+    "updates_per_arm": 500,
+    "seed": 17,
+    "num_envs": 6144,
+    "validation_run": "ready-pose-ab-s17-LPiPvu",
+    "arms": {
+      "A": "ready-pose-A-s17-LPiPvu",
+      "B": "ready-pose-B-s17-LPiPvu"
+    },
+    "initialization": "Identical full checkpoint and optimizer state. Copy actor_ema into actor in both arms before any update. Same replay warmup and original sample, learning and simulator parameters. Compare endpoint EMA."
+  },
+  "code_commit": "9c7a8dd373a07ca4ced848ceb79331e689bd5183",
+  "validation": [
+    {
+      "arm": "A",
+      "pose": "teacher_arm",
+      "source_question": 764206,
+      "body_pos": 1.0,
+      "body_ori": 0.9999986886978149,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 3.999998688697815,
+      "body_sum_per_step": 0.0799999737739563
+    },
+    {
+      "arm": "A",
+      "pose": "teacher_arm",
+      "source_question": 652549,
+      "body_pos": 1.0,
+      "body_ori": 0.9999986886978149,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 3.999998688697815,
+      "body_sum_per_step": 0.0799999737739563
+    },
+    {
+      "arm": "B",
+      "pose": "teacher_arm",
+      "source_question": 764206,
+      "body_pos": 1.0,
+      "body_ori": 0.9999993443489075,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 3.9999993443489075,
+      "body_sum_per_step": 0.07999998688697815
+    },
+    {
+      "arm": "B",
+      "pose": "teacher_arm",
+      "source_question": 652549,
+      "body_pos": 1.0,
+      "body_ori": 0.9999993443489075,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 3.9999993443489075,
+      "body_sum_per_step": 0.07999998688697815
+    },
+    {
+      "arm": "A",
+      "pose": "low_arm",
+      "source_question": 764206,
+      "body_pos": 1.0,
+      "body_ori": 0.9999986886978149,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 3.999998688697815,
+      "body_sum_per_step": 0.0799999737739563
+    },
+    {
+      "arm": "A",
+      "pose": "low_arm",
+      "source_question": 652549,
+      "body_pos": 1.0,
+      "body_ori": 0.9999986886978149,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 3.999998688697815,
+      "body_sum_per_step": 0.0799999737739563
+    },
+    {
+      "arm": "B",
+      "pose": "low_arm",
+      "source_question": 764206,
+      "body_pos": 0.8473314642906189,
+      "body_ori": 0.14258849620819092,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 2.98991996049881,
+      "body_sum_per_step": 0.0597983992099762
+    },
+    {
+      "arm": "B",
+      "pose": "low_arm",
+      "source_question": 652549,
+      "body_pos": 0.85694420337677,
+      "body_ori": 0.15947122871875763,
+      "body_lin_vel": 1.0,
+      "body_ang_vel": 1.0,
+      "body_sum_per_s": 3.0164154320955276,
+      "body_sum_per_step": 0.06032830864191056
+    }
+  ],
+  "arms": {
+    "initial": {
+      "cohort": {
+        "n": 225,
+        "visible": 225,
+        "locked": 225,
+        "height_n": 225,
+        "gap_cm": 57.61047899548565,
+        "median_abs_gap_cm": 57.61047899548565,
+        "robot_cm": 73.21001510530031,
+        "pre_confirmed": 223,
+        "started_pre": 225,
+        "detected": 225,
+        "not_detected": 0,
+        "onset_median_ms": 60.0,
+        "quartiles_ms": [
+          60.0,
+          80.0
+        ],
+        "classes": {
+          "pre": 223,
+          "boundary": 2
+        },
+        "still_need": 225,
+        "undetected_question_ids": []
+      },
+      "cases": {
+        "764206": {
+          "reset_cm": 118.42510578395932,
+          "min_cm": 68.38417081649384,
+          "min_ms": 340,
+          "five_s_cm": 79.83943201117344,
+          "last_second_mean_cm": 78.83377085173966,
+          "last_second_range_cm": [
+            77.58811844756767,
+            79.83943201117344
+          ],
+          "hold_cm": 130.82049410078596,
+          "first_ms": 620,
+          "normal_prepacket_cm": 78.10528263606838
+        },
+        "652549": {
+          "reset_cm": 124.97220945576582,
+          "min_cm": 68.05177688391022,
+          "min_ms": 340,
+          "five_s_cm": 79.5075466060004,
+          "last_second_mean_cm": 78.30622952970118,
+          "last_second_range_cm": [
+            77.17361812074368,
+            79.5075466060004
+          ],
+          "hold_cm": 130.82049410078596,
+          "first_ms": 300,
+          "normal_prepacket_cm": 69.644060906114
+        }
+      },
+      "heldout": {
+        "checkpoint": "/home/tianhe/ppq004-view/heldout-ema-check-N75GrH/62500/model_62500.pt",
+        "iteration": 62500,
+        "actor": "actor_ema",
+        "seed": 17,
+        "sha256": "6949eda41597c97d6ad64e11bdeea2f7ea24e6d29edab5476226204f569c071b",
+        "physics": "nominal native MuJoCo",
+        "scorer": "check_window_landing.score (1 ms mesh)",
+        "suites": {
+          "continuous": {
+            "attempts": 852,
+            "contacts": 556,
+            "legal_returns": 530
+          },
+          "FT48": {
+            "attempts": 852,
+            "contacts": 777,
+            "legal_returns": 438
+          }
+        }
+      }
+    },
+    "A": {
+      "cohort": {
+        "n": 225,
+        "visible": 225,
+        "locked": 225,
+        "height_n": 225,
+        "gap_cm": 58.35418229957307,
+        "median_abs_gap_cm": 58.35418229957307,
+        "robot_cm": 72.4663118012129,
+        "pre_confirmed": 223,
+        "started_pre": 225,
+        "detected": 225,
+        "not_detected": 0,
+        "onset_median_ms": 60.0,
+        "quartiles_ms": [
+          60.0,
+          80.0
+        ],
+        "classes": {
+          "pre": 223,
+          "boundary": 2
+        },
+        "still_need": 225,
+        "undetected_question_ids": []
+      },
+      "cases": {
+        "764206": {
+          "reset_cm": 118.42510578395932,
+          "min_cm": 66.29042976783722,
+          "min_ms": 340,
+          "five_s_cm": 84.06877481365773,
+          "last_second_mean_cm": 83.78714913098933,
+          "last_second_range_cm": [
+            83.52624602341061,
+            84.06877481365773
+          ],
+          "hold_cm": 130.82049410078596,
+          "first_ms": 620,
+          "normal_prepacket_cm": 76.6583173919823
+        },
+        "652549": {
+          "reset_cm": 124.97220945576582,
+          "min_cm": 65.77964048368716,
+          "min_ms": 360,
+          "five_s_cm": 84.32957239542769,
+          "last_second_mean_cm": 83.82067468587098,
+          "last_second_range_cm": [
+            83.5952484158963,
+            84.32957239542769
+          ],
+          "hold_cm": 130.82049410078596,
+          "first_ms": 300,
+          "normal_prepacket_cm": 67.59825260525946
+        }
+      },
+      "heldout": {
+        "checkpoint": "/home/tianhe/ppq004-view/ready-pose-ab-LPiPvu/ready-pose-A-s17-LPiPvu/model_63000.pt",
+        "iteration": 63000,
+        "actor": "actor_ema",
+        "seed": 17,
+        "sha256": "d210afd9e301a6a3c5ca9daf7d8cee0ce2da28a9593eb2694e6c1a446cc04494",
+        "physics": "nominal native MuJoCo",
+        "scorer": "check_window_landing.score (1 ms mesh)",
+        "suites": {
+          "continuous": {
+            "attempts": 852,
+            "contacts": 557,
+            "legal_returns": 521
+          },
+          "FT48": {
+            "attempts": 852,
+            "contacts": 795,
+            "legal_returns": 498
+          }
+        }
+      }
+    },
+    "B": {
+      "cohort": {
+        "n": 225,
+        "visible": 225,
+        "locked": 225,
+        "height_n": 225,
+        "gap_cm": 42.99296564324814,
+        "median_abs_gap_cm": 42.99296564324814,
+        "robot_cm": 87.82752845753782,
+        "pre_confirmed": 221,
+        "started_pre": 223,
+        "detected": 225,
+        "not_detected": 0,
+        "onset_median_ms": 80.0,
+        "quartiles_ms": [
+          80.0,
+          100.0
+        ],
+        "classes": {
+          "pre": 221,
+          "boundary": 2,
+          "post": 2
+        },
+        "still_need": 225,
+        "undetected_question_ids": []
+      },
+      "cases": {
+        "764206": {
+          "reset_cm": 118.42510578395932,
+          "min_cm": 74.01530475861627,
+          "min_ms": 300,
+          "five_s_cm": 129.73132053782942,
+          "last_second_mean_cm": 129.7097930947259,
+          "last_second_range_cm": [
+            129.38006272836392,
+            129.8430725527726
+          ],
+          "hold_cm": 130.82049410078596,
+          "first_ms": 620,
+          "normal_prepacket_cm": 103.11706843133162
+        },
+        "652549": {
+          "reset_cm": 124.97220945576582,
+          "min_cm": 73.22553716093809,
+          "min_ms": 320,
+          "five_s_cm": 129.74866402849787,
+          "last_second_mean_cm": 129.5798830894338,
+          "last_second_range_cm": [
+            129.42651976175864,
+            129.74866402849787
+          ],
+          "hold_cm": 130.82049410078596,
+          "first_ms": 300,
+          "normal_prepacket_cm": 74.19368850407876
+        }
+      },
+      "heldout": {
+        "checkpoint": "/home/tianhe/ppq004-view/ready-pose-ab-LPiPvu/ready-pose-B-s17-LPiPvu/model_63000.pt",
+        "iteration": 63000,
+        "actor": "actor_ema",
+        "seed": 17,
+        "sha256": "dc463735bf681b0335415a875fe978c528bad4fe904f693be3125e5635d959c9",
+        "physics": "nominal native MuJoCo",
+        "scorer": "check_window_landing.score (1 ms mesh)",
+        "suites": {
+          "continuous": {
+            "attempts": 852,
+            "contacts": 553,
+            "legal_returns": 516
+          },
+          "FT48": {
+            "attempts": 852,
+            "contacts": 809,
+            "legal_returns": 547
+          }
+        }
+      }
+    }
+  },
+  "paired_outcomes": {
+    "continuous": {
+      "contact": {
+        "gained": 2,
+        "lost": 6,
+        "delta_pp": -0.4694835680751174,
+        "paired_bootstrap_ci_pp": [
+          -1.1737089201877935,
+          0.11737089201877934
+        ],
+        "mcnemar_exact_p": 0.2890625
+      },
+      "legal": {
+        "gained": 10,
+        "lost": 15,
+        "delta_pp": -0.5868544600938966,
+        "paired_bootstrap_ci_pp": [
+          -1.7605633802816902,
+          0.5868544600938967
+        ],
+        "mcnemar_exact_p": 0.42435622215270996
+      }
+    },
+    "FT48": {
+      "contact": {
+        "gained": 19,
+        "lost": 5,
+        "delta_pp": 1.643192488262911,
+        "paired_bootstrap_ci_pp": [
+          0.5868544600938967,
+          2.816901408450704
+        ],
+        "mcnemar_exact_p": 0.006610751152038574
+      },
+      "legal": {
+        "gained": 81,
+        "lost": 32,
+        "delta_pp": 5.751173708920188,
+        "paired_bootstrap_ci_pp": [
+          3.403755868544601,
+          8.215962441314554
+        ],
+        "mcnemar_exact_p": 4.547044853818963e-06
+      }
+    }
+  },
+  "paired_onsets": {
+    "paired_n": 225,
+    "paired_median_B_minus_A_ms": 20.0,
+    "later": 153,
+    "earlier": 5,
+    "same": 67,
+    "median_gap_B_minus_A_cm": -14.708937237351421
+  }
+}

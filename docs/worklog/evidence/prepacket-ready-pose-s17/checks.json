@@ -1,0 +1,20 @@
+{
+  "implementation": "9c7a8dd373a07ca4ced848ceb79331e689bd5183",
+  "checkpoint": {
+    "A": {
+      "run_id": "ready-pose-A-s17-LPiPvu",
+      "sha256": "d210afd9e301a6a3c5ca9daf7d8cee0ce2da28a9593eb2694e6c1a446cc04494",
+      "iteration": 63000
+    },
+    "B": {
+      "run_id": "ready-pose-B-s17-LPiPvu",
+      "sha256": "dc463735bf681b0335415a875fe978c528bad4fe904f693be3125e5635d959c9",
+      "iteration": 63000
+    }
+  },
+  "wandb_url": "https://wandb.ai/BerkeleyPingPong/hope_supermimic/runs/ready-pose-ab-s17-LPiPvu",
+  "cpu_tests": "24 passed, 9 skipped in 5.35s",
+  "focused_suite": "30 passed, 3 skipped in 46.81s",
+  "focused_suite_with_native": "33 passed in 49.45s",
+  "gpu_tests": "2 passed in 20.33s"
+}

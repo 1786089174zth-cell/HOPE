@@ -1,0 +1,90 @@
+[
+  {
+    "arm": "A",
+    "pose": "teacher_arm",
+    "source_question": 764206,
+    "body_pos": 1.0,
+    "body_ori": 0.9999986886978149,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 3.999998688697815,
+    "body_sum_per_step": 0.0799999737739563
+  },
+  {
+    "arm": "A",
+    "pose": "teacher_arm",
+    "source_question": 652549,
+    "body_pos": 1.0,
+    "body_ori": 0.9999986886978149,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 3.999998688697815,
+    "body_sum_per_step": 0.0799999737739563
+  },
+  {
+    "arm": "B",
+    "pose": "teacher_arm",
+    "source_question": 764206,
+    "body_pos": 1.0,
+    "body_ori": 0.9999993443489075,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 3.9999993443489075,
+    "body_sum_per_step": 0.07999998688697815
+  },
+  {
+    "arm": "B",
+    "pose": "teacher_arm",
+    "source_question": 652549,
+    "body_pos": 1.0,
+    "body_ori": 0.9999993443489075,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 3.9999993443489075,
+    "body_sum_per_step": 0.07999998688697815
+  },
+  {
+    "arm": "A",
+    "pose": "low_arm",
+    "source_question": 764206,
+    "body_pos": 1.0,
+    "body_ori": 0.9999986886978149,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 3.999998688697815,
+    "body_sum_per_step": 0.0799999737739563
+  },
+  {
+    "arm": "A",
+    "pose": "low_arm",
+    "source_question": 652549,
+    "body_pos": 1.0,
+    "body_ori": 0.9999986886978149,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 3.999998688697815,
+    "body_sum_per_step": 0.0799999737739563
+  },
+  {
+    "arm": "B",
+    "pose": "low_arm",
+    "source_question": 764206,
+    "body_pos": 0.8473314642906189,
+    "body_ori": 0.14258849620819092,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 2.98991996049881,
+    "body_sum_per_step": 0.0597983992099762
+  },
+  {
+    "arm": "B",
+    "pose": "low_arm",
+    "source_question": 652549,
+    "body_pos": 0.85694420337677,
+    "body_ori": 0.15947122871875763,
+    "body_lin_vel": 1.0,
+    "body_ang_vel": 1.0,
+    "body_sum_per_s": 3.0164154320955276,
+    "body_sum_per_step": 0.06032830864191056
+  }
+]

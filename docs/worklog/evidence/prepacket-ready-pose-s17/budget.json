@@ -1,0 +1,17 @@
+{
+  "recorded_utc": "2026-12-08T20:24:34.993885+00:00",
+  "base_commit": "70781036795b8465045b95dcd3cc419fd51cd577",
+  "checkpoint": "/home/tianhe/ppq004-view/heldout-ema-check-N75GrH/62500/model_62500.pt",
+  "sha256": "6949eda41597c97d6ad64e11bdeea2f7ea24e6d29edab5476226204f569c071b",
+  "start_iteration": 62500,
+  "end_iteration": 63000,
+  "updates_per_arm": 500,
+  "seed": 17,
+  "num_envs": 6144,
+  "validation_run": "ready-pose-ab-s17-LPiPvu",
+  "arms": {
+    "A": "ready-pose-A-s17-LPiPvu",
+    "B": "ready-pose-B-s17-LPiPvu"
+  },
+  "initialization": "Identical full checkpoint and optimizer state. Copy actor_ema into actor in both arms before any update. Same replay warmup and original sample, learning and simulator parameters. Compare endpoint EMA."
+}
