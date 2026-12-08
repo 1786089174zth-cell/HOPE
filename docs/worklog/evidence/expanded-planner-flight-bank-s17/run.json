@@ -1,0 +1,389 @@
+{
+  "run": "expanded-planner-flight-bank-s17-20261207",
+  "base": "a0c4476a9b5f097594117df2193d13256ebbb66d",
+  "production_code": "b1d45c32d710aaf59f9e2375c2e0d8c616b77734",
+  "training_reader": "072da5ec6b6ac4694bc569a4e5a500f1a9a66dd0",
+  "native_recheck": "c939131e80927e7ae44420ff4da0cc66f9ea4dbf",
+  "archive_commit": "c0e04c07f53e4c70d4cb09853556b3a35d22ecd6",
+  "source": {
+    "candidates": 316071,
+    "parents": 101734,
+    "seed": 17,
+    "chunk": 512,
+    "physical_sha": "980cc50b9e12e2b37340d80f7f5e51b56ea5754f696cf39bef748ffc0333440a",
+    "adapter_sha": "14e4cb51bbb76a1022e3c4780572228ec6cd02bcccca59f803e7e8a535b4e2ec",
+    "binary_sha": "c01d11bd05aad0a322f8e6eaf3876c69fdd29697092623c254e7a3492afc3d74",
+    "configs": {
+      "return_physics.yaml": "2f36ab89220cc96fc5fdfbe1871d7f49eac1fd68b3665ecfdab50157572ba641",
+      "ball_physics_ppq004_20261020.yaml": "a429b6ea9097043473989c6a8d1958d28e3222705736c32d91b054ef8647abbb",
+      "model21800_flight_packetizer.yaml": "ec5136e52086ae78a984d475f1e5637eaaa2d882dca24bf28505a67e8a913b0d",
+      "model21800_hardware.yaml": "d61bd7c2dad08d0aeb53dc8fdba87b79c4422e114ccbfd79c365a26bdac82ff2",
+      "ball_physics.yaml": "a47480d1a9bd934331f8eece1c98548539745e01028f47bd1dad858cdea08255"
+    },
+    "generator": "7209701f7c7ef85cfa7ab3c2161dd3954983faea079fe5ab22811a4cc54506b0",
+    "physics_code": "a4dd13b7438eeac356967d79fbcb0895fb45c7bac6c551ce813d6b350b63daf5",
+    "numpy": "1.26.4",
+    "permutation_sha": "90a43a0bb4806db1ca0b52cfb9ee6579eddf4bef19882dbb27a29f03d07de04f"
+  },
+  "ik": {
+    "replay": "f1f96f07e21db5b34c21160468964080c79388768422e876dd2f33445e6ece36",
+    "verifier": "a48d28be6aba49a1744f39dcd85b9919157338e68bc6bcc62e1ed40e9fea3442",
+    "engine": "ef8b6738a1e82224cebffe2497a0a4ed73c13b67bcb4a3e0a81a9f7920900d47",
+    "adapter": "8d8be76ca1cbb305c4bfd8c35e9512f504bf6b89fc934b878a8e1da30c8a4558",
+    "config": "4f8ef7c6373e310f0473917406d0023067b3786d6a3aca8463cca8336a9e8522",
+    "seeds": "7286146cb3fb8a61effce0d733a5692d58185be81198e1b04b930359834e6ca1",
+    "motion": "2b07ddd538e73b75b482d7322742b875ad4f794b624ab7d92851ab98294eb944",
+    "robot": "8b06071a1a8ea60f927fa3b146007091e5348b20d979fa9db18568b7f40b4e8f",
+    "physics_scorer": "a7e781960beb4ff1fb08864fcec816107e29429793832bf501e3839731deec49",
+    "task": "c2b82270abc4ee9e015682be9e38638f977ad80fa1d63930cba14c0b973e6d35",
+    "stages": [
+      "unattempted",
+      "no_pose",
+      "velocity_limit",
+      "clip_joint_limit",
+      "swept_no_contact",
+      "swept_no_legal_return",
+      "mesh_no_contact",
+      "wrong_blade_face",
+      "blade_rim",
+      "arm_or_handle_contact",
+      "mesh_no_legal_return",
+      "clearance_below_1cm",
+      "verified"
+    ]
+  },
+  "packing": {
+    "flights": "f1f96f07e21db5b34c21160468964080c79388768422e876dd2f33445e6ece36",
+    "ik": "7c665cb29b23905f30cf2f8f4592ba819a426c736f837729518123ac74daa233",
+    "pack": "f737b3bd0108a1a047ba27c82c7d62fa9466ec36350d2d4fd7163b0e935d8fa6",
+    "selector": "764b8375947481c76f02f66d7d474251495bb1c2d9490ff32953301cb07df3ec",
+    "calibration": "307fe9518feba855026c0eced5f72513385c93c75c28eeeffe3218841e11fbfe",
+    "timeline": "f35911725c1c499c4885f2e191907dfbfd290bee67435463c907e570a8550a66"
+  },
+  "completeness": {
+    "flight_shards": 618,
+    "counts": {
+      "candidates": 316071,
+      "reference_agreement": 294575,
+      "cleared_net": 203194,
+      "one_home_bounce": 293989,
+      "physical": 188581,
+      "scored": 188581,
+      "timely": 181861,
+      "timely_two_packets": 181846,
+      "questions_with_ik": 180578,
+      "verified_pairs": 582762,
+      "attempted_pairs": 1091166,
+      "attempts": 1850573
+    },
+    "parent_candidates": 101734,
+    "unique_physical_launches": 316071,
+    "exported": {
+      "candidates": 316071,
+      "physical": 188581,
+      "scored": 188581,
+      "timely": 181861,
+      "solved": 180578,
+      "new_solved": 178821,
+      "no_public_lock": 4,
+      "locked_without_teacher": 20526,
+      "added": 158291,
+      "parents": 64438,
+      "by_locked_ready_pose": [
+        [
+          15701,
+          26100,
+          4847,
+          41810,
+          41562,
+          28271
+        ],
+        [
+          15759,
+          26086,
+          4650,
+          41849,
+          41658,
+          28289
+        ],
+        [
+          16282,
+          25563,
+          4688,
+          41797,
+          41683,
+          28278
+        ]
+      ],
+      "by_verified_stroke": [
+        59281,
+        128936,
+        40729,
+        125249,
+        44500,
+        111903
+      ]
+    },
+    "accepted_with_two_timely_planner_commands": 158279,
+    "accepted_with_observed_goal_revision_by_pose": [
+      158262,
+      158262,
+      158266
+    ],
+    "accepted_with_provisional_stroke_change_by_pose": [
+      31641,
+      31629,
+      31777
+    ],
+    "ik_by_stroke": [
+      68538,
+      149028,
+      43747,
+      146045,
+      44979,
+      130425
+    ],
+    "ik_stages": [
+      [
+        0,
+        29485,
+        9911,
+        69874,
+        0,
+        0,
+        0,
+        0,
+        0,
+        343,
+        1,
+        3709,
+        68538
+      ],
+      [
+        0,
+        2485,
+        0,
+        26967,
+        0,
+        95,
+        0,
+        0,
+        3,
+        0,
+        4,
+        3279,
+        149028
+      ],
+      [
+        0,
+        74083,
+        15324,
+        46064,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2642,
+        43747
+      ],
+      [
+        0,
+        21273,
+        0,
+        13729,
+        0,
+        0,
+        0,
+        0,
+        0,
+        9,
+        0,
+        805,
+        146045
+      ],
+      [
+        0,
+        76607,
+        11509,
+        46059,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2706,
+        44979
+      ],
+      [
+        0,
+        9351,
+        0,
+        38625,
+        3,
+        61,
+        0,
+        0,
+        162,
+        0,
+        1,
+        3233,
+        130425
+      ]
+    ],
+    "heldout_count": 852,
+    "manifest_sha256": "d5b5a7638e6620192495c411094411bfb2970e880660beddc418da1c4a0acaad"
+  },
+  "training": {
+    "manifest": "d5b5a7638e6620192495c411094411bfb2970e880660beddc418da1c4a0acaad",
+    "bank_rows": 379119,
+    "new_rows": 158291,
+    "total_unique_regular_drawable": 160560,
+    "total_unique_regular_and_revision_drawable": 160647,
+    "total_unique_teacher_drawable": 155595,
+    "parents": 64438,
+    "new_regular_pool_by_family": [
+      15701,
+      26100,
+      4847,
+      41810,
+      41562,
+      28271
+    ],
+    "new_teacher_pool_by_family": [
+      15302,
+      24908,
+      4338,
+      41235,
+      41276,
+      27193
+    ],
+    "new_draws_in_600_mixed_questions": 237,
+    "distinct_in_those_draws": 236,
+    "examples_by_pose": [
+      [
+        782168,
+        792256,
+        820339,
+        765753,
+        612382,
+        643968
+      ],
+      [
+        782168,
+        792256,
+        820339,
+        765753,
+        612382,
+        643968
+      ],
+      [
+        782168,
+        792256,
+        820339,
+        765753,
+        612382,
+        643968
+      ]
+    ],
+    "heldout_continuous": 852,
+    "envs": 6,
+    "seed": 17,
+    "updates": 0
+  },
+  "portable": {
+    "bytes": 133369856,
+    "sha256": "805da42abb123859698135785cbb721bb221261b062bda4cf1f3b76e6321c8d2",
+    "members": 16
+  },
+  "independent_mesh": {
+    "checked": 72,
+    "legal": 72,
+    "max_landing_difference_m": 4.057077476093715e-06
+  },
+  "original_planner_check": {
+    "old_binary": "3f87dc4cd34ea1977598b6aa9ed1f4cfd38da6136ba2fa26b571ec445f5c934c",
+    "new_binary": "c01d11bd05aad0a322f8e6eaf3876c69fdd29697092623c254e7a3492afc3d74",
+    "examples": [
+      [
+        548812,
+        0
+      ],
+      [
+        340885,
+        25
+      ],
+      [
+        373913,
+        24
+      ],
+      [
+        648504,
+        0
+      ],
+      [
+        443434,
+        28
+      ],
+      [
+        650169,
+        0
+      ],
+      [
+        386080,
+        0
+      ],
+      [
+        574636,
+        18
+      ],
+      [
+        391989,
+        33
+      ],
+      [
+        467272,
+        33
+      ],
+      [
+        562462,
+        40
+      ],
+      [
+        534337,
+        21
+      ],
+      [
+        446490,
+        33
+      ],
+      [
+        600139,
+        0
+      ],
+      [
+        585315,
+        35
+      ],
+      [
+        679626,
+        29
+      ],
+      [
+        389814,
+        0
+      ]
+    ],
+    "max_abs_difference": 2.3379076452556546e-12
+  },
+  "current_planner_check": {
+    "flows": 48,
+    "snapshots": 983,
+    "production": "c01d11bd05aad0a322f8e6eaf3876c69fdd29697092623c254e7a3492afc3d74",
+    "head": "b65045efd0348c26bb6a5bc4d7af7d97beb049f0a18918d9bdb27cfb76e8654d"
+  }
+}

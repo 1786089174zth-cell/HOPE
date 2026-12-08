@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "totals": {
+    "candidates": 316071,
+    "physical": 188581,
+    "scored": 188581,
+    "timely": 181861,
+    "solved": 180578,
+    "new_solved": 178821,
+    "no_public_lock": 4,
+    "locked_without_teacher": 20526,
+    "added": 158291,
+    "parents": 64438,
+    "by_locked_ready_pose": [
+      [
+        15701,
+        26100,
+        4847,
+        41810,
+        41562,
+        28271
+      ],
+      [
+        15759,
+        26086,
+        4650,
+        41849,
+        41658,
+        28289
+      ],
+      [
+        16282,
+        25563,
+        4688,
+        41797,
+        41683,
+        28278
+      ]
+    ],
+    "by_verified_stroke": [
+      59281,
+      128936,
+      40729,
+      125249,
+      44500,
+      111903
+    ]
+  },
+  "stages": {
+    "flights": "f1f96f07e21db5b34c21160468964080c79388768422e876dd2f33445e6ece36",
+    "ik": "7c665cb29b23905f30cf2f8f4592ba819a426c736f837729518123ac74daa233"
+  },
+  "selector_sha256": "764b8375947481c76f02f66d7d474251495bb1c2d9490ff32953301cb07df3ec",
+  "calibration": "307fe9518feba855026c0eced5f72513385c93c75c28eeeffe3218841e11fbfe",
+  "clock": "f14827527dbc34d3365ce56e011d49238f1f3d4812bed6bce9ede126214c640a",
+  "motion": "2b07ddd538e73b75b482d7322742b875ad4f794b624ab7d92851ab98294eb944",
+  "sha256": {
+    "row": "289f74f5a775d7f881216dd5a19f0f6810ce0c1199b8d9688ffefacfd1ce8114",
+    "parent": "942d01a6c1a52981d69131802d267b2bd3c095b9f92639503eed7593c36581b6",
+    "pos": "ff9bfe4884aa6b3c14937aa3b96a3ba01891bb907779a486c8b850f8816bf04b",
+    "incoming": "159101c32e2fcf01cd00c31ce76bfa3a3cf800afcfba5382f6464826cfdc04e2",
+    "cmd": "c73f2645241775141cda449f3275d02bf9296d7f7b6ad7ac8ef7117b5e123ad4",
+    "arrival": "02774c95829e7edc9d291a3fa92cd27a8ee5821cb6292f68c8a1e9b8e7c71919",
+    "contact_offset": "56e8564de602f59363c307be1a88f944e7f17b73ac453019de660369cb616e61",
+    "start": "671b5fbb2bbf3d21a1cf7466ee4ed665411928cde35f8ea345456428a9e56db9",
+    "notice": "72637c478ba0ea4305b107d3564ce9d2983b3a63aaf3c9100d842001e7b6ca67",
+    "locks": "719dce5080059cf18c48ae6c76585294ed4ad6fe9324fface76a3c518ca40bd3",
+    "codes": "1b2d553f506e06ff1fcea7aa1d2ac2afe5ee6c95dce75fa201e4d73e77d40ced",
+    "first_side": "890e5f7e6a26d382d771e3f4f6f3d8504e9b7d52bf3b698b3e42e693db311d5b",
+    "revision": "ccbeaa19a194da57095d4ecd4229e9bec4b3f9ccb0c275464a9f5c489695a7ad",
+    "parameters": "9b358487e43389574622e3478c155fd497f50fa177c1612bfa16b14281483e7e",
+    "tables": "32f36060b3143856476eae072b6afc01bd7ecb4d584424a2189b6339d8739103"
+  }
+}
