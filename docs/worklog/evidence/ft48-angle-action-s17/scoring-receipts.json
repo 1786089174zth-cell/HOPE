@@ -1,0 +1,130 @@
+{
+  "action": {
+    "native": {
+      "backend": "MuJoCo internal batch; production native policy, pinned Supergate v2 offline Planner, production ball physics",
+      "mujoco": "4.0.1",
+      "policy_groups": [
+        {
+          "label": "student",
+          "path": "/mnt/d/CapstoneTraining/validation-runs/ft48-direct-action-58500-s17/action/bundle",
+          "policy_sha256": "e7bb80596475a95a0ac6b41fc53010d0ebc8c4fe1c6e51b7c54a3fa78daceb6c",
+          "deploy_sha256": "afb11c97818d9caa2299552f685267260a8863459aed0b8c785456a325c7548d"
+        }
+      ],
+      "cases_per_environment": 200,
+      "environments": 6,
+      "threads": 6,
+      "return_code": 0,
+      "elapsed_s": 221.175931425,
+      "dataset_manifest_sha256": "c685ac9d18c4be4e757001083d56d3440913584f50356d3e26cd27ac8645d953",
+      "model_xml_sha256": "cebf726ffd462702ebb76d7c95ad4e8607c37726cf794d37c11fa8b03154c76e",
+      "ready_state_sha256": "cd09137aedf0432f33312214f790ee13212a12420ade83df90e0a89944d569f7",
+      "library_sha256": "9dfa6aeba5b1763d5f2d069680e196dd393b8c7f2a2e202490413bc325e02c8b",
+      "build_receipt_sha256": "2bbb3febb6cff10dd7460371d3c704bda7d9541902e60b31b8f8d4fbb91f12aa",
+      "config_sha256": {
+        "return_physics.yaml": "2f36ab89220cc96fc5fdfbe1871d7f49eac1fd68b3665ecfdab50157572ba641",
+        "ball_physics_ppq004_20261020.yaml": "a429b6ea9097043473989c6a8d1958d28e3222705736c32d91b054ef8647abbb",
+        "model21800_flight_packetizer.yaml": "ec5136e52086ae78a984d475f1e5637eaaa2d882dca24bf28505a67e8a913b0d",
+        "model21800_hardware.yaml": "7536354e62a5ba8d1fe8d08fd913ddb3f97a94f4d2087ad12cd5f391d221f1b1"
+      },
+      "raw_traces": false,
+      "protocol": "HOME from SUPERGATE_HOME_X, y=-0.7625, 20 s WAIT warmup, 1 kHz physics, 50 Hz policy, 250 Hz observations, fixed 8 ms delivery; continuous per shard",
+      "scope": "Offline core simulation only; excludes outer Runner, DDS, HAL, managed lifecycle and hardware qualification."
+    },
+    "stream": {
+      "backend": "MuJoCo internal batch; production native policy, student streaming first-valid-ft48-spin, production ball physics",
+      "mujoco": "4.0.1",
+      "policy_groups": [
+        {
+          "label": "student",
+          "path": "/mnt/d/CapstoneTraining/validation-runs/ft48-direct-action-58500-s17/action/bundle",
+          "policy_sha256": "e7bb80596475a95a0ac6b41fc53010d0ebc8c4fe1c6e51b7c54a3fa78daceb6c",
+          "deploy_sha256": "afb11c97818d9caa2299552f685267260a8863459aed0b8c785456a325c7548d"
+        }
+      ],
+      "cases_per_environment": 200,
+      "environments": 6,
+      "threads": 6,
+      "return_code": 0,
+      "elapsed_s": 226.203706444,
+      "dataset_manifest_sha256": "c685ac9d18c4be4e757001083d56d3440913584f50356d3e26cd27ac8645d953",
+      "model_xml_sha256": "cebf726ffd462702ebb76d7c95ad4e8607c37726cf794d37c11fa8b03154c76e",
+      "ready_state_sha256": "cd09137aedf0432f33312214f790ee13212a12420ade83df90e0a89944d569f7",
+      "library_sha256": "5ccd5011d6f90f4e4b0438f1b4db8226dcc7d5e25c01a048d7b680c133703717",
+      "build_receipt_sha256": "a9ca455c795abe45126e4ac9a8444c8a7a2a62f1f945eab5e2c4592f33722b2e",
+      "config_sha256": {
+        "return_physics.yaml": "2f36ab89220cc96fc5fdfbe1871d7f49eac1fd68b3665ecfdab50157572ba641",
+        "ball_physics_ppq004_20261020.yaml": "a429b6ea9097043473989c6a8d1958d28e3222705736c32d91b054ef8647abbb",
+        "model21800_flight_packetizer.yaml": "ec5136e52086ae78a984d475f1e5637eaaa2d882dca24bf28505a67e8a913b0d",
+        "model21800_hardware.yaml": "7536354e62a5ba8d1fe8d08fd913ddb3f97a94f4d2087ad12cd5f391d221f1b1"
+      },
+      "raw_traces": false,
+      "protocol": "HOME from SUPERGATE_HOME_X, y=-0.7625, 20 s WAIT warmup, 1 kHz physics, 50 Hz policy, 250 Hz observations, fixed 8 ms delivery; continuous per shard",
+      "scope": "Offline core simulation only; excludes outer Runner, DDS, HAL, managed lifecycle and hardware qualification."
+    }
+  },
+  "waist": {
+    "native": {
+      "backend": "MuJoCo internal batch; production native policy, pinned Supergate v2 offline Planner, production ball physics",
+      "mujoco": "4.0.1",
+      "policy_groups": [
+        {
+          "label": "student",
+          "path": "/mnt/d/CapstoneTraining/validation-runs/ft48-direct-action-58500-s17/waist/bundle",
+          "policy_sha256": "46d4b2958429cdf0b1de09caf2d54d81ca2ae5862d7c325ff81f993d18dee1e9",
+          "deploy_sha256": "f1992ea939ddcb4c4c0a6df7ce98350d8d10665ed4183fd6108f85f86242da12"
+        }
+      ],
+      "cases_per_environment": 200,
+      "environments": 6,
+      "threads": 6,
+      "return_code": 0,
+      "elapsed_s": 229.81318483300004,
+      "dataset_manifest_sha256": "c685ac9d18c4be4e757001083d56d3440913584f50356d3e26cd27ac8645d953",
+      "model_xml_sha256": "cebf726ffd462702ebb76d7c95ad4e8607c37726cf794d37c11fa8b03154c76e",
+      "ready_state_sha256": "cd09137aedf0432f33312214f790ee13212a12420ade83df90e0a89944d569f7",
+      "library_sha256": "9dfa6aeba5b1763d5f2d069680e196dd393b8c7f2a2e202490413bc325e02c8b",
+      "build_receipt_sha256": "2bbb3febb6cff10dd7460371d3c704bda7d9541902e60b31b8f8d4fbb91f12aa",
+      "config_sha256": {
+        "return_physics.yaml": "2f36ab89220cc96fc5fdfbe1871d7f49eac1fd68b3665ecfdab50157572ba641",
+        "ball_physics_ppq004_20261020.yaml": "a429b6ea9097043473989c6a8d1958d28e3222705736c32d91b054ef8647abbb",
+        "model21800_flight_packetizer.yaml": "ec5136e52086ae78a984d475f1e5637eaaa2d882dca24bf28505a67e8a913b0d",
+        "model21800_hardware.yaml": "7536354e62a5ba8d1fe8d08fd913ddb3f97a94f4d2087ad12cd5f391d221f1b1"
+      },
+      "raw_traces": false,
+      "protocol": "HOME from SUPERGATE_HOME_X, y=-0.7625, 20 s WAIT warmup, 1 kHz physics, 50 Hz policy, 250 Hz observations, fixed 8 ms delivery; continuous per shard",
+      "scope": "Offline core simulation only; excludes outer Runner, DDS, HAL, managed lifecycle and hardware qualification."
+    },
+    "stream": {
+      "backend": "MuJoCo internal batch; production native policy, student streaming first-valid-ft48-spin, production ball physics",
+      "mujoco": "4.0.1",
+      "policy_groups": [
+        {
+          "label": "student",
+          "path": "/mnt/d/CapstoneTraining/validation-runs/ft48-direct-action-58500-s17/waist/bundle",
+          "policy_sha256": "46d4b2958429cdf0b1de09caf2d54d81ca2ae5862d7c325ff81f993d18dee1e9",
+          "deploy_sha256": "f1992ea939ddcb4c4c0a6df7ce98350d8d10665ed4183fd6108f85f86242da12"
+        }
+      ],
+      "cases_per_environment": 200,
+      "environments": 6,
+      "threads": 6,
+      "return_code": 0,
+      "elapsed_s": 237.33357046600003,
+      "dataset_manifest_sha256": "c685ac9d18c4be4e757001083d56d3440913584f50356d3e26cd27ac8645d953",
+      "model_xml_sha256": "cebf726ffd462702ebb76d7c95ad4e8607c37726cf794d37c11fa8b03154c76e",
+      "ready_state_sha256": "cd09137aedf0432f33312214f790ee13212a12420ade83df90e0a89944d569f7",
+      "library_sha256": "5ccd5011d6f90f4e4b0438f1b4db8226dcc7d5e25c01a048d7b680c133703717",
+      "build_receipt_sha256": "a9ca455c795abe45126e4ac9a8444c8a7a2a62f1f945eab5e2c4592f33722b2e",
+      "config_sha256": {
+        "return_physics.yaml": "2f36ab89220cc96fc5fdfbe1871d7f49eac1fd68b3665ecfdab50157572ba641",
+        "ball_physics_ppq004_20261020.yaml": "a429b6ea9097043473989c6a8d1958d28e3222705736c32d91b054ef8647abbb",
+        "model21800_flight_packetizer.yaml": "ec5136e52086ae78a984d475f1e5637eaaa2d882dca24bf28505a67e8a913b0d",
+        "model21800_hardware.yaml": "7536354e62a5ba8d1fe8d08fd913ddb3f97a94f4d2087ad12cd5f391d221f1b1"
+      },
+      "raw_traces": false,
+      "protocol": "HOME from SUPERGATE_HOME_X, y=-0.7625, 20 s WAIT warmup, 1 kHz physics, 50 Hz policy, 250 Hz observations, fixed 8 ms delivery; continuous per shard",
+      "scope": "Offline core simulation only; excludes outer Runner, DDS, HAL, managed lifecycle and hardware qualification."
+    }
+  }
+}

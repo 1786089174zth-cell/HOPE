@@ -13,4 +13,3 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 HOPE_EXPERIMEN
 export SUPERGATE_HOME_X=-0.58 SUPERGATE_LEFT_HAND=0.847,0.1128 SUPERGATE_FH_BAND=-0.92,-0.34 SUPERGATE_BH_BAND=-0.34,0.64
 XML="$BASE/official/a3_deploy/A3_MuJoCo_Sim/aimrt_mujoco_sim/src/models/bin/cfg/model/a3_pingpong/a3_pingpong.xml"
 "$PY" "$SG/run.py" --library "$T/build/native_batch.so" --model-xml "$XML" --ready-state "$BASE/ready401.npz" --policy "student=$OUT/bundle" --dataset "$SG/data/main" --output "$OUT/native" --threads 6 >"$OUT/geometry.log" 2>&1
-
