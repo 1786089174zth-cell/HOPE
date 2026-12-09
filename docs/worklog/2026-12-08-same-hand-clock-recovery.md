@@ -16,7 +16,7 @@
 | 806444 | 600 | −239.03 | −3.87 |
 | 603233 | 620 | −157.23 | −0.84 |
 
-849 题整个可见窗口的公开指令逐值一致，含 B 历史记录中全部 823 个触拍、734 个合法回球。三题在 B 中均挥空。852 题硬锁手别和最终动作均相同。这是同一策略的输入对照；三题新的物理结果待原权重复评。
+849 题整个可见窗口的公开指令逐值一致，含 B 历史记录中全部 823 个触拍、734 个合法回球。三题在 B 中均挥空。852 题硬锁手别和最终动作均相同。末节记录了取得原权重后的物理复评。
 
 正式 C++ 接收端使用 B 的 `receiver_probe.cpp` 编译并重放原始包，检查可见性、动作编码、目标位置、三维目标拍速和时刻，852 题共 34,040 个控制周期，零处超出原生比对公差（数值 2e-5）。本机使用固定动作输出的 ONNX 测试夹具、原部署 ABI 和真实六动作树验证接收链；该夹具不能评估物理触拍。为全量读取无效包，修正了 native_parity.py 输入序列化中的 NaN 占位，仍以相同生成时间传入无效事件。pytest 通过 14 项，另有两项独立 Planner 生产端测试需要 `HOPE_CAUSAL_REPLAY_BINARY`，本机未运行。
 
@@ -33,14 +33,33 @@ python docs/worklog/evidence/same-hand-clock-recovery/check_commands.py
 python docs/worklog/evidence/same-hand-clock-recovery/check_commands.py --probe "$PROBE" --bundle "$BUNDLE"
 ```
 
-## 原训练机的闭环验收
+## 原权重的闭环物理验收
 
-使用原 run `hope-six-expanded-s17-100k-2NCIIb` 的 `final_65205.pt`，预期 SHA-256 为 `164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281`。本机未取得该权重。以下沿用 B 的 CPU MuJoCo 评估、seed 17、48 个并行环境和 1 ms 网格评分。先执行上一节的环境设置，`OUT` 指向新的输出目录。
+验证编号 `same-hand-65205-physical`。下载原 run `hope-six-expanded-s17-100k-2NCIIb` 的 [final_65205.pt](https://github.com/1786089174zth-cell/HOPE/releases/tag/six-expanded-s17-65205)，实测 SHA-256 为 `164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281`。两侧均严格加载 `actor_ema`，使用 seed 17、48 个并行环境和原 1 ms 首触网格。B 为 `82f58d2`，修复版为 `7be60a3`。逐批核对 852 球的初态、动作和来球参数，两组完全相同。B 的题序、动作、触拍和合法结果也逐题复现先前发布的记录。
+
+| 指标（分母 852） | B | 同手校时 | 原失球新增 / 原成功丢失 |
+| --- | ---: | ---: | ---: |
+| 触拍 | 823 | 823 | 0 / 0 |
+| 合法回球 | 734 | 734 | 0 / 0 |
+
+| 题号 | B 球与拍面最近间隙 | 修复后最近间隙 | 结果 |
+| --- | ---: | ---: | --- |
+| 603233 | 17.033 cm | 13.148 cm | 均挥空 |
+| 665477 | 12.755 cm | 10.639 cm | 均挥空 |
+| 806444 | 15.175 cm | 6.554 cm | 均挥空 |
+
+三题均检测到实际策略输入和机器人运动变化。其余 849 题逐帧记录的机器人状态相同。上述间隙使用评分器同一套碰撞网格，在击球时间锚点前后 74 ms 内每 1 ms 求球与拍的表面距离，取最小值。两份物理结果 CSV 字节完全相同，SHA-256 为 `4b80a05a5e3ca860a75637dc84d9a89171ce4d8288fa3ae15e379737c7473d5d`。结论限于这份 EMA 和这组留出题。训练更新次数为零。
+
+[852 道题的配对结果](evidence/same-hand-clock-recovery/physical_by_question.csv) · [逐帧对照与间隙复算](evidence/same-hand-clock-recovery/compare_physics.py)
+
+复现时先设置上一节的环境变量，`B_REPO` 指向 B 提交的工作树，`CK` 指向发布的权重，`OUT` 为输出父目录。以下为 Linux 命令。
 
 ```bash
 e=docs/worklog/evidence
-nice -n 15 python "$e/locked-opposite-two-packets/run_ema.py" "$PWD" "$CK" "$OUT"
-python "$e/same-hand-clock-recovery/check_commands.py" --ema-csv "$OUT/by_question.csv"
+nice -n 15 python "$B_REPO/$e/locked-opposite-two-packets/run_ema.py" "$B_REPO" "$CK" "$OUT/baseline"
+nice -n 15 python "$e/locked-opposite-two-packets/run_ema.py" "$PWD" "$CK" "$OUT/candidate"
+python "$e/same-hand-clock-recovery/check_commands.py" --ema-csv "$OUT/candidate/by_question.csv"
+python "$e/same-hand-clock-recovery/compare_physics.py" "$OUT/baseline" "$OUT/candidate" "$OUT/paired.csv"
 ```
 
-验收逐题报告三个原失球的触拍与合法结果，并核对另外 849 题的评分与 B 一致。B 的物理总数为 823 次触拍和 734 次合法；本次未启动训练。
+本机使用 Windows CPU、Python 3.11.15、Torch 2.7.0、NumPy 1.26.4、SciPy 1.15.3 和 MuJoCo 3.5.0。两侧使用同一启动脚本，仅将 POSIX `nice` 检查换成 Win32 低优先级设置与读回验证。原始轨迹位于 `D:/CapstoneTraining/validation-runs/same-hand-65205-physical/{baseline,windows-v2}`，同目录的 `windows_eval.py` 为实际启动脚本（SHA-256 `51e8a8b401c17e1aee901233da0e28353e73f855bc34ffbaa06d49d91eeedbac`）。
