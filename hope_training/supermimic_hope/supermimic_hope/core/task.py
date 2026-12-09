@@ -454,6 +454,7 @@ class TaskCfg:
     expanded_planner_sha256: str = ""  # train-only, hash of the external verified flight manifest
     ball_proximity: float = 6.0
     stroke_imitation: float = 3.0
+    stroke_waist_imitation: float = 0.0  # verified, locked pre-strike yaw/roll/pitch tracking
     causal_contract_sha256: str = ""
     causal_return_weight: float = 3.0
     causal_revision_share: float = 0.15
@@ -920,6 +921,9 @@ class FourStrokeTask:
         # --- question bank ----------------------------------------------------------------
         self.mixed_offset = None
         self.selector = None
+        if cfg.stroke_waist_imitation and not (self.revised and cfg.verified_selector_sha256
+                                              and 0 < cfg.stroke_waist_imitation < float("inf")):
+            raise ValueError("Waist imitation requires a positive finite weight and verified revised stroke teachers")
         train_eligible = None
         expansion = None
         if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train" and (
@@ -1274,7 +1278,7 @@ class FourStrokeTask:
         self.max_step_reward = self.dt * (sum(TRACK_WEIGHTS.values()) + cfg.racket_position
                                           + cfg.racket_velocity + cfg.racket_normal + cfg.racket_drive
                                           + cfg.return_velocity + cfg.landing + cfg.racket_steady + (cfg.ball_proximity + cfg.stroke_imitation if self.revised else 0.)
-                                          + cfg.feet_position + cfg.feet_height + cfg.root_height
+                                          + cfg.stroke_waist_imitation + cfg.feet_position + cfg.feet_height + cfg.root_height
                                           + cfg.trunk_upright + cfg.feet_flat + cfg.station + cfg.feet_station
                                           + cfg.heading + cfg.feet_heading
                                           + cfg.direct_arm + cfg.direct_face + cfg.direct_drive + cfg.direct_action
@@ -2144,6 +2148,11 @@ class FourStrokeTask:
             dv = (s[:, 13 + NJ + arm] - ref[:, 13 + NJ + arm]).square().mean(-1)
             terms["stroke_imitation"] = cfg.stroke_imitation * phase * (.65 / (1 + dq / .20**2) +
                                                                        .35 / (1 + dv / 2.**2))
+            if cfg.stroke_waist_imitation:
+                waist = self.waist_joints
+                waist_error = (q[:, waist] - ref[:, 13 + waist]).square().mean(-1)
+                precontact = (tape["hand_locked"] > 0) & (tape["tts"] >= 0) & ~tape["prior_contact"].bool()
+                terms["stroke_waist_imitation"] = cfg.stroke_waist_imitation * phase * precontact / (1 + waist_error / .20**2)
         # Strike interface: racket on the moving contact path, at the commanded velocity and face.
         tts = tape["tts"]
         gate = ((tts.abs() <= cfg.strike_window_s + 1e-6) & (tape["in_hold"] < 0.5)).float()
@@ -2326,6 +2335,8 @@ class FourStrokeTask:
             if self.revised:
                 upper = upper + terms["stroke_imitation"]
             lower = joint_terms.index_select(-1, lower_ids).sum(-1) + sum(terms[k] for k in LOWER_REWARD_TERMS if k in terms)
+            if cfg.stroke_waist_imitation:
+                lower = lower + terms["stroke_waist_imitation"]
             return total, self.dt * upper, self.dt * lower
         if not detail:
             return total

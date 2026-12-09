@@ -77,6 +77,28 @@ def test_training_tape_uses_matching_waist_arm_teacher_and_imitation_reward():
     _, info = task.reward(tape["ref"], a, a, tape, detail=True)
     reward = info["terms"]["stroke_imitation"]
     torch.testing.assert_close(reward, torch.full_like(reward, cfg.stroke_imitation))
+    assert "stroke_waist_imitation" not in info["terms"]
+    from supermimic_hope.core.nets import DualBodyMLP
+    net = DualBodyMLP(10, (8,))
+    groups = (net.upper_joints.to(ids.device), net.lower_joints.to(ids.device))
+    assert torch.isin(task.waist_joints, groups[1]).all()
+    ready = dict(tape, tts=torch.full_like(tape["tts"], .06))
+    before = task.reward(tape["ref"], a, a, ready, body_joints=groups)
+    cfg.stroke_waist_imitation = 1.
+    after = task.reward(tape["ref"], a, a, ready, body_joints=groups)
+    for old, new, increment in zip(before, after, (task.dt, 0., task.dt)):
+        torch.testing.assert_close(new, old + increment)
+    for joint in task.waist_joints:
+        perturbed = tape["ref"].clone()
+        perturbed[:, 13 + joint] += .2
+        _, diag = task.reward(perturbed, a, a, ready, detail=True)
+        torch.testing.assert_close(diag["terms"]["stroke_waist_imitation"], torch.full_like(reward, .75))
+        torch.testing.assert_close(diag["terms"]["stroke_imitation"], reward)
+    for key, value in (("hand_locked", -1.), ("stroke_reference", 0.), ("prior_contact", 1.),
+                       ("in_hold", 1.), ("tts", -.02), ("tts", .52)):
+        masked = dict(ready, **{key: torch.full_like(ready[key], value)})
+        _, diag = task.reward(tape["ref"], a, a, masked, detail=True)
+        assert not diag["terms"]["stroke_waist_imitation"].any()
     print("raw, family, actor code, imitation reward", list(zip(raw, families, tape["hand_locked"].tolist(), reward.tolist())))
 
     # Real streamed flights can lock a different stroke from the perfect fixed command.
