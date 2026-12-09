@@ -43,7 +43,7 @@ def test_training_tape_uses_matching_waist_arm_teacher_and_imitation_reward():
                   mixed_six_ik_sha256=mixed_six.sha(mixed_six.ASSETS / "ik_eligibility.npz"),
                   verified_selector_sha256=mixed_six.sha(verified_strokes.TREE), causal_stream_probability=.4,
                   minimum_lead=(.5, .6, .86, .64, .86, .74), complete_lead=(.58, .72, .86, .96, .86, .74),
-                  short_notice_probability=(0.,) * 6)
+                  short_notice_probability=(0.,) * 6, ft48_angle_and_action=True)
     task = FourStrokeTask(WarpSim(2, "cuda:0", SimCfg(), seed=17), cfg, seed=17)
     ids = torch.arange(2, device=task.device)
     task.reset(ids)
@@ -77,6 +77,40 @@ def test_training_tape_uses_matching_waist_arm_teacher_and_imitation_reward():
     _, info = task.reward(tape["ref"], a, a, tape, detail=True)
     reward = info["terms"]["stroke_imitation"]
     torch.testing.assert_close(reward, torch.full_like(reward, cfg.stroke_imitation))
+    assert tape["fixed_ft48"].tolist() == [1., 1.]
+    import mujoco
+    from supermimic_hope import a3
+    model = task.sim.model
+    data = mujoco.MjData(model)
+    ix = a3.indices(model)
+    cols = task.stroke_joints.cpu().numpy()
+    ref = tape["ref"]
+    reference_load = []
+    for state in ref.cpu().numpy():
+        data.qpos[:7] = state[:7]
+        data.qpos[ix["qpos"]] = state[13:44]
+        data.qvel[:] = 0
+        mujoco.mj_forward(model, data)
+        reference_load.append(data.qfrc_bias[ix["dof"]][cols].copy())
+    torque = task.stroke_load(*task.reference_bodies(ref)[:2])
+    torch.testing.assert_close(torque, torch.tensor(np.array(reference_load), device=ids.device,
+                                                    dtype=ref.dtype), atol=1e-4, rtol=2e-5)
+    command = ref[:, 13 + cols] + task.action_lead * ref[:, 44 + cols] + torque / task.policy_kp[cols]
+    aligned = a.clone()
+    aligned[:, cols] = (command - task.default_q[cols]) / task.scale[cols]
+    off_rate = ref.clone()
+    off_rate[:, 44 + task.arm] += 4
+    _, aligned_info = task.reward(off_rate, aligned, a, tape, detail=True)
+    torch.testing.assert_close(aligned_info["terms"]["direct_action"], torch.ones_like(reward))
+    torch.testing.assert_close(aligned_info["terms"]["stroke_imitation"], reward)
+    assert (info["terms"]["direct_action"] < aligned_info["terms"]["direct_action"]).all()
+    for key, value in (("stroke_reference", 0.), ("fixed_ft48", 0.), ("hand_locked", -1.),
+                       ("in_hold", 1.), ("tts", .52)):
+        masked = dict(tape, **{key: torch.full_like(tape[key], value)})
+        _, diag = task.reward(off_rate, aligned, a, masked, detail=True)
+        assert not diag["terms"]["direct_action"].any()
+        if key == "fixed_ft48":
+            torch.testing.assert_close(diag["terms"]["stroke_imitation"], reward * (.65 + .35 / 5))
     assert "stroke_waist_imitation" not in info["terms"]
     from supermimic_hope.core.nets import DualBodyMLP
     net = DualBodyMLP(10, (8,))
@@ -116,6 +150,7 @@ def test_training_tape_uses_matching_waist_arm_teacher_and_imitation_reward():
     task.causal_active.fill_(True)
     task._tape = None
     stream = task.tape()
+    assert stream["fixed_ft48"].tolist() == [0., 0.]
     assert stream["hand_locked"].tolist() == codes[samples].tolist()
     assert stream["family"].tolist() == actual[samples].tolist()
     assert stream["stroke_reference"].tolist() == [1., 0.]

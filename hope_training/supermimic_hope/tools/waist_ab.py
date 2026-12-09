@@ -17,6 +17,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("arm", choices=("A", "B"))
     parser.add_argument("--iterations", type=int, default=500)
+    parser.add_argument("--ft48-angle-and-action", action="store_true",
+                        help="Enable angle-only arm imitation and direct_action on verified fixed FT48 strokes")
     parser.add_argument("--laptop-pilot", action="store_true",
                         help="Use the public bank and a reduced local training budget")
     args = parser.parse_args()
@@ -29,6 +31,7 @@ def main():
     cfg.max_iterations = state["iteration"] + args.iterations
     cfg.run_name, cfg.out = args.output.name, str(args.output)
     cfg.task.stroke_waist_imitation = float(args.arm == "B")
+    cfg.task.ft48_angle_and_action = args.ft48_angle_and_action
     if args.laptop_pilot:
         public_hash = "dc3f78071382092513bbcb1b47b38c5b17d5e0e977b1f09b85b5e6ef39d7ac51"
         manifest = Path(os.environ["HOPE_EXPANDED_PLANNER_BANK"]) / "manifest.json"

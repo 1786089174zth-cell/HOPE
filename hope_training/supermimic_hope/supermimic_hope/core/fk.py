@@ -9,9 +9,40 @@ one Python step per body).
 from __future__ import annotations
 
 import torch
+import numpy as np
 from torch import nn
 
 from .rotations import quat_to_matrix
+
+
+class StaticJointLoad(nn.Module):
+    """Nominal gravity compensation at the teacher pose for the specified A3 hinge joints."""
+
+    def __init__(self, model, body_names, joint_names):
+        super().__init__()
+        ids = [model.body(name).id for name in body_names]
+        joints = [model.joint(name).id for name in joint_names]
+        bodies = [int(model.jnt_bodyid[j]) for j in joints]
+        # Each hinge supports the masses of its descendants, including its own body.
+        mass = np.zeros((len(joints), len(ids)), dtype=np.float32)
+        for col, body in enumerate(ids):
+            ancestor = body
+            while ancestor:
+                if ancestor in bodies:
+                    mass[bodies.index(ancestor), col] = model.body_mass[body]
+                ancestor = int(model.body_parentid[ancestor])
+        self.register_buffer("mass", torch.tensor(mass))
+        self.register_buffer("subtree_mass", self.mass.sum(-1, keepdim=True))
+        self.register_buffer("origin", torch.tensor([ids.index(b) for b in bodies]))
+        self.register_buffer("axis", torch.tensor(model.jnt_axis[joints], dtype=torch.float32))
+        self.register_buffer("com", torch.tensor(model.body_ipos[ids], dtype=torch.float32))
+        self.register_buffer("up", torch.tensor(-model.opt.gravity, dtype=torch.float32))
+
+    def forward(self, pos, rot):
+        centers = pos + (rot @ self.com[..., None]).squeeze(-1)
+        moment_arm = self.mass @ centers - self.subtree_mass * pos[:, self.origin]
+        world_axis = (rot[:, self.origin] @ self.axis[..., None]).squeeze(-1)
+        return (torch.linalg.cross(moment_arm, self.up.expand_as(moment_arm)) * world_axis).sum(-1)
 
 
 class Kinematics(nn.Module):

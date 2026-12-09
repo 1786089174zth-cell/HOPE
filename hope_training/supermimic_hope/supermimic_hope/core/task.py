@@ -455,6 +455,7 @@ class TaskCfg:
     ball_proximity: float = 6.0
     stroke_imitation: float = 3.0
     stroke_waist_imitation: float = 0.0  # verified, locked pre-strike yaw/roll/pitch tracking
+    ft48_angle_and_action: bool = False  # fixed, certified strokes: angle-only arm imitation and PD target tracking
     causal_contract_sha256: str = ""
     causal_return_weight: float = 3.0
     causal_revision_share: float = 0.15
@@ -924,6 +925,13 @@ class FourStrokeTask:
         if cfg.stroke_waist_imitation and not (self.revised and cfg.verified_selector_sha256
                                               and 0 < cfg.stroke_waist_imitation < float("inf")):
             raise ValueError("Waist imitation requires a positive finite weight and verified revised stroke teachers")
+        if cfg.ft48_angle_and_action:
+            if not (self.revised and cfg.verified_selector_sha256 and cfg.direct_action > 0):
+                raise ValueError("FT48 motor imitation requires verified six-stroke references and direct_action")
+            if cfg.direct_action_gravity:
+                from .fk import StaticJointLoad
+                self.stroke_load = StaticJointLoad(sim.model, self.kin.names,
+                    [a3.JOINTS[j] for j in (2, 5, 8) + RIGHT_ARM]).to(dev)
         train_eligible = None
         expansion = None
         if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train" and (
@@ -1949,6 +1957,8 @@ class FourStrokeTask:
                                           prior_contact=self.ball_outcomes[:,0].float(), return_aim=self.physical_aim[row])
             if self.timing_aim is not None:
                 self._tape["timing_aim"] = self.timing_aim[row]
+            if self.cfg.ft48_angle_and_action:
+                self._tape["fixed_ft48"] = ((row < self.professor_count) & ~self.causal_active).float()
         return self._tape
 
     def timed_out(self):
@@ -2146,8 +2156,11 @@ class FourStrokeTask:
             arm = self.arm
             dq = (q[:, arm] - ref[:, 13 + arm]).square().mean(-1)
             dv = (s[:, 13 + NJ + arm] - ref[:, 13 + NJ + arm]).square().mean(-1)
-            terms["stroke_imitation"] = cfg.stroke_imitation * phase * (.65 / (1 + dq / .20**2) +
-                                                                       .35 / (1 + dv / 2.**2))
+            arm_score = .65 / (1 + dq / .20**2) + .35 / (1 + dv / 2.**2)
+            if cfg.ft48_angle_and_action:
+                fixed_locked = tape["fixed_ft48"].bool() & (tape["hand_locked"] > 0)
+                arm_score = torch.where(fixed_locked, 1 / (1 + dq / .20**2), arm_score)
+            terms["stroke_imitation"] = cfg.stroke_imitation * phase * arm_score
             if cfg.stroke_waist_imitation:
                 waist = self.waist_joints
                 waist_error = (q[:, waist] - ref[:, 13 + waist]).square().mean(-1)
@@ -2212,8 +2225,15 @@ class FourStrokeTask:
         terms["direct_arm"] = cfg.direct_arm * posed * (1 - tape["in_hold"]) * 0.5 * (
             torch.exp(-arm_err / wide ** 2) + torch.exp(-arm_err / tight ** 2))
         command = self.default_q[self.stroke_joints] + self.scale[self.stroke_joints] * a[:, self.stroke_joints]
-        lead = ref[:, 13 + self.stroke_joints] + self.action_lead * ref[:, 13 + NJ + self.stroke_joints] + tape["load"]
-        terms["direct_action"] = cfg.direct_action * posed * (1 - tape["in_hold"]) * torch.exp(
+        motor_gate = posed * (1 - tape["in_hold"])
+        load = tape["load"]
+        if cfg.ft48_angle_and_action:
+            motor_gate = torch.maximum(motor_gate, phase * fixed_locked)
+            if cfg.direct_action_gravity:
+                torque = self.stroke_load(ref_bodies[0], ref_bodies[1])
+                load = torch.where(fixed_locked[:, None], torque / self.policy_kp[self.stroke_joints], load)
+        lead = ref[:, 13 + self.stroke_joints] + self.action_lead * ref[:, 13 + NJ + self.stroke_joints] + load
+        terms["direct_action"] = cfg.direct_action * motor_gate * torch.exp(
             -(command - lead).square().mean(-1) / cfg.direct_action_std ** 2)
         if self.early_prepare:
             # A public racket command is enough to supervise face and speed, even where
