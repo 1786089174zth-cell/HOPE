@@ -1,0 +1,57 @@
+{
+  "manifest": "f8993c9bdfa36bc52319946bcfee397c632e554dccc34117788e8646e4b1faa4",
+  "bank_rows": 379109,
+  "new_rows": 158281,
+  "total_unique_regular_drawable": 160550,
+  "total_unique_regular_and_revision_drawable": 160733,
+  "total_unique_teacher_drawable": 156133,
+  "parents": 64431,
+  "new_regular_pool_by_family": [
+    15684,
+    26103,
+    4846,
+    41813,
+    41563,
+    28272
+  ],
+  "new_teacher_pool_by_family": [
+    15280,
+    24906,
+    4337,
+    41238,
+    41275,
+    27194
+  ],
+  "new_draws_in_600_mixed_questions": 235,
+  "distinct_in_those_draws": 234,
+  "examples_by_pose": [
+    [
+      782168,
+      792256,
+      820339,
+      765753,
+      612382,
+      643968
+    ],
+    [
+      782168,
+      792256,
+      820339,
+      765753,
+      612382,
+      643968
+    ],
+    [
+      782168,
+      792256,
+      820339,
+      765753,
+      612382,
+      643968
+    ]
+  ],
+  "heldout_continuous": 852,
+  "envs": 6,
+  "seed": 17,
+  "updates": 0
+}
