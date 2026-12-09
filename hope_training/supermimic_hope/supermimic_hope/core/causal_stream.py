@@ -58,7 +58,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     arrivals = np.ceil((events[:, 0] + cfg["transport_s"] + cfg["solve_s"]) / dt - 1e-8).astype(int)
     packet = np.zeros(out.shape[1])
     cursor, confident, last_side = 0, 0, 0
-    confirm_opposite = routes is not None and os.getenv("HOPE_EXPERIMENT_TWO_PACKET") == "1"
+    confirm_locked_revisions = routes is not None and os.getenv("HOPE_EXPERIMENT_TWO_PACKET") == "1"
     pending = None  # Local to this physical flight and measured starting pose.
     for tick in range(ticks):
         now = tick * dt
@@ -79,30 +79,38 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             )
             # Visibility latches only on acceptance and survives gaps within this flight.
             margin = FIRST_PACKET_POSITION_MARGIN_M if six and not packet[9] else 0.0
-            supported = (
+            frozen = bool(packet[9]) and packet[6] - now < cfg["freeze_s"] - 1e-8
+            in_bounds = (
                 velocity_ok
                 and remaining > 0
-                and (not packet[9] or packet[6] - now >= cfg["freeze_s"] - 1e-8)
                 and bounds[2] - margin <= y <= bounds[3] + margin
                 and bounds[4] - margin <= z <= bounds[5] + margin
             )
-            if confirm_opposite and packet[8] and packet[10] and packet[8] != side:
+            supported = in_bounds and not frozen
+            if confirm_locked_revisions and packet[8] and packet[10]:
+                opposite = packet[8] != side
                 prev = pending
                 pending = None
                 rev = end if revision_ids is None else int(revision_ids[end - 1])
-                before = packet.copy() if audit is not None else None
+                before = packet.copy() if audit is not None and opposite else None
                 decision = "reject"
-                if supported and (invalid_after is None or not invalid_after[end - 1]) and abs(y - packet[1]) <= .05 + 1e-12:
+                eligible = in_bounds and (not opposite or (not frozen and abs(y - packet[1]) <= .05 + 1e-12))
+                if eligible and (invalid_after is None or not invalid_after[end - 1]):
                     pending = (rev, side, event[0], y, z, event[4])
                     decision = "pending"
                     if (prev is not None and rev == prev[0] + 1 and side == prev[1]
                             and prev[2] < event[0] <= prev[2] + .060 + 1e-9
                             and np.hypot(y - prev[3], z - prev[4]) <= .030 + 1e-12
                             and abs(event[4] - prev[5]) <= .020 + 1e-9):
-                        packet[:3] = [cfg["plane_x"], y, z]
-                        packet[6] += np.clip(event[4] - packet[6], -.060, .060)
-                        decision = "confirm"
-                if audit is not None:
+                        if opposite:
+                            packet[:3] = [cfg["plane_x"], y, z]
+                            packet[6] += np.clip(event[4] - packet[6], -.060, .060)
+                            decision = "confirm"
+                        elif frozen and remaining >= .120 - 1e-9 and event[4] - packet[6] >= .080 - 1e-9:
+                            # The old deadline closed the gate early. Reopen only the clock;
+                            # later packets still pass the normal position and velocity gates.
+                            packet[6] += .060
+                if audit is not None and opposite:
                     audit.append((tick, rev, decision, end-1, before, packet.copy(), side, supported))
             else:
                 pending = None

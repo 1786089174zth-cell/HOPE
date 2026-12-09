@@ -39,9 +39,14 @@ def compare(q, pose, events, routes, n, probe, bundle, cfg):
         lines.append(str(len(indices)))
         for j in indices:
             ev = events[j]
+            if not valid[j]:
+                # The invalid wire event carries no target. Archive placeholders
+                # may be NaN, which formatted C++ stream extraction cannot read.
+                lines.append(f"1 -1 0 0 0 0 0 0 {dt * k - ev[0]}")
+                continue
             line = [
                 1,
-                wire_revisions[j] if valid[j] else -1,
+                wire_revisions[j],
                 ev[6] - cfg["home_y"],
                 ev[7] + cfg["table_z"],
                 *ev[14:17],
