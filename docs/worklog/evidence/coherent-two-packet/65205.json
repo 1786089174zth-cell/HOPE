@@ -1,0 +1,20 @@
+{
+  "iteration": 65205,
+  "sha256": "164d6aebdea6603273d7c18db48a7d3049744163865b3c8c729200e3963d3281",
+  "seed": 17,
+  "attempts": 852,
+  "changed_commands": 43,
+  "old_hit": 823,
+  "new_hit": 823,
+  "hit_gain": [],
+  "hit_loss": [],
+  "old_legal": 734,
+  "new_legal": 735,
+  "legal_gain": [
+    592009,
+    746969
+  ],
+  "legal_loss": [
+    798759
+  ]
+}
