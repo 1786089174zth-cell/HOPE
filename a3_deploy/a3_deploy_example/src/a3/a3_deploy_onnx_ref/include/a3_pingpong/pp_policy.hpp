@@ -5904,6 +5904,10 @@ class PpPolicy {
     // Same trained-vel-box membership as engage: a mid-swing refinement must not drag the
     // velocity command out of the trained envelope (keep the engage-gated value instead).
     if (!cfg_.vel_cmd_box_center && hp_vel_box_set_ && !vel_in_hp_box_(c, vel_w)) return;
+    const bool coherent = opposite && check_pair && coherent_locked_target_;
+    if (coherent && (!cfg_.stream_time || cfg_.vel_cmd_box_center ||
+        snap.control_time_to_strike_s < cfg_.stream_tts_floor_s ||
+        (hp_vel_box_set_ && !vel_in_hp_box_(clip_id_from_swing_sign(causal_last_sign_), vel_w)))) return;
     if (check_pair) {
       if (opposite && std::abs(pos_w.y() - planner_frozen_pos_w_.y()) > .050 + 1e-12) return;
       const double generated = snap.cmd.producer_wall_s;
@@ -5922,16 +5926,16 @@ class PpPolicy {
     if (!frozen) {
       stream_shift_w = pos_w - planner_frozen_pos_w_;
       planner_frozen_pos_w_ = pos_w;
-      if (!opposite && !cfg_.vel_cmd_box_center) planner_frozen_vel_w_ = vel_w;
+      if ((!opposite || coherent) && !cfg_.vel_cmd_box_center) planner_frozen_vel_w_ = vel_w;
     }
     planner_stream_command_seq_ = snap.cmd.command_seq;
     planner_frozen_revision_id_ = snap.cmd.revision_id;
     double clock_shift = 0.0;
     if (cfg_.stream_time && std::isfinite(snap.control_time_to_strike_s) &&
         snap.control_time_to_strike_s > 0.0) {
-      // WHEN follows the revision: both clocks move by the same amount, bounded per revision.
-      clock_shift = std::clamp(snap.control_time_to_strike_s - public_tts,
-                               -cfg_.stream_time_max_shift_s, cfg_.stream_time_max_shift_s);
+      // Both clocks follow the same deadline. A confirmed complete target carries its own time.
+      const double delta = snap.control_time_to_strike_s - public_tts;
+      clock_shift = coherent ? delta : std::clamp(delta, -cfg_.stream_time_max_shift_s, cfg_.stream_time_max_shift_s);
       planner_tts0_ += clock_shift;
       planner_actor_tts0_ += clock_shift;
       planner_frozen_strike_time_ = snap.cmd.strike_time;
@@ -5961,6 +5965,8 @@ class PpPolicy {
     bool opposite;
   };
   std::optional<LockedRevision> pending_locked_revision_;
+  bool coherent_locked_target_ = std::getenv("HOPE_COHERENT_TWO_PACKET") &&
+                           std::string(std::getenv("HOPE_COHERENT_TWO_PACKET")) == "1";
   std::uint64_t examined_revision_ = 0;
   bool confirm_locked_revisions_ = std::getenv("HOPE_EXPERIMENT_TWO_PACKET") &&
                            std::string(std::getenv("HOPE_EXPERIMENT_TWO_PACKET")) == "1";

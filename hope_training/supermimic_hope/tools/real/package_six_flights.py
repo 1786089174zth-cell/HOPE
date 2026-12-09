@@ -11,7 +11,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from supermimic_hope.core import mixed_six as six
-from supermimic_hope.core.causal_stream import FIRST_PACKET_POSITION_MARGIN_M, timeline
+from supermimic_hope.core.causal_stream import (
+    FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled, replay_revision_info, timeline,
+)
 from supermimic_hope.core.verified_strokes import StrokeSelector, TREE
 from supermimic_hope.core.task import STRIKE_FRAME
 from supermimic_hope.core.expanded_flights import file_sha as sha
@@ -34,6 +36,7 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
                     timely=len(candidates), solved=int(passed.any(1).sum()), new_solved=int(keep.sum()),
                     no_public_lock=0, locked_without_teacher=0)
     poses = len(cfg["pose_lock_lead_s"])
+    coherent = coherent_two_packet_enabled()
     for k in np.flatnonzero(keep):
         i = candidates[k]
         sl = slice(offsets[i], offsets[i+1])
@@ -42,7 +45,8 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
         strike = int(np.rint(truth[i, 0] / DT))
         # Only commands available at or before the contact tick can influence this sample.
         countdown = strike - np.arange(STRIKE_FRAME + 1)
-        seqs = [timeline(events, cfg, ticks=strike + 1, pose=pose, early_prepare=True, routes=predictions)
+        revisions = replay_revision_info(packets[sl], cfg, DT) if coherent else {}
+        seqs = [timeline(events, cfg, ticks=strike + 1, pose=pose, early_prepare=True, routes=predictions, **revisions)
                 for pose in range(poses)]
         codes = np.array([int(seq[-1, 10]) for seq in seqs])
         if (codes == 0).any():
@@ -75,7 +79,8 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
                 locks=np.asarray(locks,"f4").reshape(n,poses), codes=np.asarray(latest,"i1").reshape(n,poses),
                 first_side=np.asarray(first_side,"i1"), revision=np.asarray(reverse,bool),
                 parameters=ik["parameters"][sel], tables=np.asarray(tables,"f4").reshape(n,poses,STRIKE_FRAME+1,12),
-                counters=np.array(json.dumps(counters)))
+                counters=np.array(json.dumps(counters)),
+                **({"coherent_two_packet": True} if coherent else {}))
 
 
 def assemble(shards, destination, stages, selector_sha):
@@ -83,7 +88,8 @@ def assemble(shards, destination, stages, selector_sha):
     published = destination / "manifest.json"
     if published.is_file():
         meta = json.loads(published.read_text())
-        if (meta.get("first_packet_position_margin_m") != FIRST_PACKET_POSITION_MARGIN_M
+        if (meta.get("coherent_two_packet", False) != coherent_two_packet_enabled()
+                or meta.get("first_packet_position_margin_m") != FIRST_PACKET_POSITION_MARGIN_M
                 or meta["stages"] != stages or meta["selector_sha256"] != selector_sha):
             raise ValueError(f"Another training bank is already published at {destination}")
         for key, digest in meta["sha256"].items():
@@ -107,11 +113,14 @@ def write_bank(shards, destination, stages, selector_sha):
     counts, totals, xyz = [], {}, {}
     for sh in shards:
         with np.load(sh) as z:
+            if bool(z.get("coherent_two_packet", False)) != coherent_two_packet_enabled():
+                raise ValueError(f"Receiver rules differ from packed shard: {sh}")
             counts.append(len(z["row"]))
             for k, v in json.loads(str(z["counters"])).items():
                 totals[k] = totals.get(k, 0) + v
             if not xyz:
-                xyz = {k: (z[k].shape[1:], z[k].dtype) for k in z.files if k not in ("counters", "flight_sha", "ik_sha")}
+                xyz = {k: (z[k].shape[1:], z[k].dtype) for k in z.files
+                       if k not in ("counters", "flight_sha", "ik_sha", "coherent_two_packet")}
     if not sum(counts):
         raise ValueError("No verified public flights")
     arrays = {k: np.lib.format.open_memmap(destination / (k+".npy"), "w+", dtype, (sum(counts),*shape))
@@ -134,6 +143,8 @@ def write_bank(shards, destination, stages, selector_sha):
                 calibration=sha(six.ASSETS / "contract_v2.json"), clock=sha(six.ASSETS / "contract_v3.json"),
                 motion=sha(six.ASSETS / "manifest.json"), sha256={k:sha(destination/(k+".npy")) for k in arrays})
     tmp = destination / "manifest.tmp"
+    if coherent_two_packet_enabled():
+        meta["coherent_two_packet"] = True
     tmp.write_text(json.dumps(meta, indent=2))
     os.replace(tmp, destination / "manifest.json")
     print("complete", totals, "manifest sha256", sha(destination/"manifest.json"), flush=True)
@@ -142,10 +153,12 @@ def write_bank(shards, destination, stages, selector_sha):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
+    parser.add_argument("--output", type=Path, help="Store derived packing shards and bank separately from the source run")
     args=parser.parse_args()
     runs=args.run
-    output=runs/"packing"
-    output.mkdir(exist_ok=True)
+    destination = args.output or runs
+    output=destination/"packing"
+    output.mkdir(parents=True, exist_ok=True)
     manifest=json.loads((runs/"flights/manifest.json").read_text())
     cfg=json.loads((six.ASSETS/"contract_v2.json").read_text())
     old_stream=[]
@@ -158,9 +171,11 @@ def main():
     sel_sha=sha(TREE)
     selector=StrokeSelector(sel_sha)
     stages={k:sha(runs/k/"manifest.json") for k in ("flights","ik")}
-    context=dict(**stages,pack=sha(__file__),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
+    context=dict(**stages,pack=sha(Path(__file__)),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
                  timeline=sha(Path(timeline.__code__.co_filename)))
     stamp=output/"context.json"
+    if coherent_two_packet_enabled():
+        context["coherent_two_packet"] = True
     if stamp.exists() and json.loads(stamp.read_text())!=context:
         raise ValueError("Packing context changed")
     stamp.write_text(json.dumps(context,indent=2))
@@ -183,7 +198,7 @@ def main():
             part=pack(z,t,selector,cfg,old_stream,offset)
         save_shard(dest,**part,flight_sha=np.array(sha(flight)),ik_sha=np.array(sha(ik)))
         print(number,"ready",len(part["row"]),part["counters"],flush=True)
-    assemble(shards,runs/"bank",stages,sel_sha)
+    assemble(shards,destination/"bank",stages,sel_sha)
 
 
 if __name__=="__main__":

@@ -15,6 +15,11 @@ FIRST_PACKET_POSITION_MARGIN_M = 0.05
 RADIUS_SLOT, LOCK_SLOT = (65 + i for i in a3.PASSIVE)
 
 
+def coherent_two_packet_enabled():
+    return (os.getenv("HOPE_EXPERIMENT_TWO_PACKET") == "1"
+            and os.getenv("HOPE_COHERENT_TWO_PACKET") == "1")
+
+
 def contract_file(data, revised=False):
     return data / ("contract_v2.json" if revised else "contract.json")
 
@@ -59,6 +64,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     packet = np.zeros(out.shape[1])
     cursor, confident, last_side = 0, 0, 0
     confirm_locked_revisions = routes is not None and os.getenv("HOPE_EXPERIMENT_TWO_PACKET") == "1"
+    coherent_pair = confirm_locked_revisions and coherent_two_packet_enabled()
     pending = None  # Local to this physical flight and measured starting pose.
     for tick in range(ticks):
         now = tick * dt
@@ -95,6 +101,11 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 before = packet.copy() if audit is not None and opposite else None
                 decision = "reject"
                 eligible = in_bounds and (not opposite or (not frozen and abs(y - packet[1]) <= .05 + 1e-12))
+                if opposite and coherent_pair:
+                    locked_box = cfg["velocity_support"][int(packet[8] < 0)]
+                    eligible = eligible and remaining >= cfg["freeze_s"] and all(
+                        locked_box[2*k] - .30 <= v <= locked_box[2*k+1] + .30
+                        for k, v in enumerate((vx, vy, vz)))
                 if eligible and (invalid_after is None or not invalid_after[end - 1]):
                     pending = (rev, side, event[0], y, z, event[4])
                     decision = "pending"
@@ -103,8 +114,12 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                             and np.hypot(y - prev[3], z - prev[4]) <= .030 + 1e-12
                             and abs(event[4] - prev[5]) <= .020 + 1e-9):
                         if opposite:
-                            packet[:3] = [cfg["plane_x"], y, z]
-                            packet[6] += np.clip(event[4] - packet[6], -.060, .060)
+                            if coherent_pair:
+                                # The strike point, deadline and impact velocity describe one solve.
+                                packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, event[4]]
+                            else:
+                                packet[:3] = [cfg["plane_x"], y, z]
+                                packet[6] += np.clip(event[4] - packet[6], -.060, .060)
                             decision = "confirm"
                         elif frozen and remaining >= .120 - 1e-9 and event[4] - packet[6] >= .080 - 1e-9:
                             # The old deadline closed the gate early. Reopen only the clock;
