@@ -128,4 +128,20 @@ if __name__ == "__main__":
                                       for k in ("motor_deg","waist_deg","arm_deg","arm_rate_rad_s")}
     report["individual_joints"] = {k:{m:median(float(r[k]) for r in probes[m]) for m in models}
                                    for k in probes["start"][0] if k.endswith(("_motor_deg","_pose_deg"))}
+    labels = dict(face_deg="首触拍面与指令夹角（度）", speed_abs_mps="触点速率绝对误差（m/s）",
+                  velocity_3d_mps="触点三维速度误差（m/s）", velocity_direction_deg="触点速度方向误差（度）",
+                  center_error_cm="拍心距离目标（cm）", clock_abs_ms="首触时刻绝对误差（ms）",
+                  face_to_prof_deg="双方实际拍面平面夹角（度）", velocity_to_prof_mps="与教授实际触点速度之差（m/s）",
+                  motor_deg="腰臂十轴电机目标 RMS（度）", waist_deg="腰部三轴姿态 RMS（度）",
+                  arm_deg="右臂七轴姿态 RMS（度）", arm_rate_rad_s="右臂七轴角速度 RMS（rad/s）")
+    parameters = []
+    for source, stats in [("Supergate 教授 Planner", report["native"]["paired_medians"]),
+                          ("FT48 击球前60ms", report["teacher_probe_medians"]),
+                          ("FT48 击球前60ms", report["individual_joints"])]:
+        for name, values in stats.items():
+            parameters.append({"样本":source, "误差指标":labels.get(name, name), "共同题数":values.get("n",192),
+                               "短训前":values["start"], "只加腰部":values["waist"], "角度加电机目标":values["action"],
+                               "实验减对照":values["action"]-values["waist"],
+                               "实验减起点":values["action"]-values["start"]})
+    write(out / "parameters.csv", parameters)
     (out / "comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False))

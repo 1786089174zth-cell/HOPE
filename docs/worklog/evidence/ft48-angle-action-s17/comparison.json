@@ -1,0 +1,264 @@
+{
+  "native": {
+    "totals": {
+      "start": {
+        "touch": 1008,
+        "legal": 507,
+        "focus98_legal": 4
+      },
+      "waist": {
+        "touch": 1006,
+        "legal": 517,
+        "focus98_legal": 4
+      },
+      "action": {
+        "touch": 997,
+        "legal": 533,
+        "focus98_legal": 7
+      },
+      "professor": {
+        "touch": 1156,
+        "legal": 980,
+        "focus98_legal": 98
+      }
+    },
+    "action_compared_to": {
+      "start": {
+        "touch": {
+          "gained": 5,
+          "lost": 16
+        },
+        "legal": {
+          "gained": 37,
+          "lost": 11
+        }
+      },
+      "waist": {
+        "touch": {
+          "gained": 6,
+          "lost": 15
+        },
+        "legal": {
+          "gained": 24,
+          "lost": 8
+        }
+      }
+    },
+    "paired_medians": {
+      "face_deg": {
+        "n": 990,
+        "start": 17.6215258675,
+        "waist": 16.8442294734,
+        "action": 15.8193958612
+      },
+      "speed_abs_mps": {
+        "n": 990,
+        "start": 0.16505634750819492,
+        "waist": 0.19399768960317154,
+        "action": 0.18631070551976348
+      },
+      "velocity_3d_mps": {
+        "n": 990,
+        "start": 0.39059772263469933,
+        "waist": 0.4247176244976537,
+        "action": 0.4130085716377731
+      },
+      "velocity_direction_deg": {
+        "n": 990,
+        "start": 11.070698601377227,
+        "waist": 11.045423069580067,
+        "action": 10.916462668400495
+      },
+      "center_error_cm": {
+        "n": 990,
+        "start": 3.4985793641400003,
+        "waist": 3.841153249275,
+        "action": 3.702101396885
+      },
+      "clock_abs_ms": {
+        "n": 990,
+        "start": 5.26117634945,
+        "waist": 3.2656114962,
+        "action": 3.290907183085
+      },
+      "face_to_prof_deg": {
+        "n": 962,
+        "start": 14.560010682506238,
+        "waist": 13.868754715530436,
+        "action": 12.905892574906709
+      },
+      "velocity_to_prof_mps": {
+        "n": 962,
+        "start": 0.40516329146762925,
+        "waist": 0.43621706308592406,
+        "action": 0.4229915786640188
+      }
+    }
+  },
+  "stream": {
+    "totals": {
+      "start": {
+        "touch": 1158,
+        "legal": 742,
+        "focus98_legal": 5
+      },
+      "waist": {
+        "touch": 1160,
+        "legal": 747,
+        "focus98_legal": 2
+      },
+      "action": {
+        "touch": 1150,
+        "legal": 778,
+        "focus98_legal": 8
+      }
+    },
+    "action_compared_to": {
+      "start": {
+        "touch": {
+          "gained": 2,
+          "lost": 10
+        },
+        "legal": {
+          "gained": 57,
+          "lost": 21
+        }
+      },
+      "waist": {
+        "touch": {
+          "gained": 1,
+          "lost": 11
+        },
+        "legal": {
+          "gained": 45,
+          "lost": 14
+        }
+      }
+    },
+    "paired_medians": {}
+  },
+  "teacher_probe_medians": {
+    "motor_deg": {
+      "start": 8.88398790359497,
+      "waist": 9.448660373687744,
+      "action": 9.713977813720703
+    },
+    "waist_deg": {
+      "start": 4.429292678833008,
+      "waist": 4.000875234603882,
+      "action": 4.412137031555176
+    },
+    "arm_deg": {
+      "start": 8.376988887786865,
+      "waist": 8.892302989959717,
+      "action": 9.669281482696533
+    },
+    "arm_rate_rad_s": {
+      "start": 0.9666717350482941,
+      "waist": 1.0142942667007446,
+      "action": 1.01400887966156
+    }
+  },
+  "individual_joints": {
+    "waist_yaw_joint_motor_deg": {
+      "start": 6.180266380310059,
+      "waist": 5.461309909820557,
+      "action": 6.053961515426636
+    },
+    "waist_yaw_joint_pose_deg": {
+      "start": 4.841821193695068,
+      "waist": 4.451103448867798,
+      "action": 4.930849313735962
+    },
+    "waist_roll_joint_motor_deg": {
+      "start": 4.922254323959351,
+      "waist": 4.10458779335022,
+      "action": 4.929892301559448
+    },
+    "waist_roll_joint_pose_deg": {
+      "start": 2.301897883415222,
+      "waist": 2.3779513835906982,
+      "action": 2.019365072250366
+    },
+    "waist_pitch_joint_motor_deg": {
+      "start": 3.1291171312332153,
+      "waist": 3.125436544418335,
+      "action": 2.9218004941940308
+    },
+    "waist_pitch_joint_pose_deg": {
+      "start": 4.2250683307647705,
+      "waist": 3.1262024641036987,
+      "action": 3.1787610054016113
+    },
+    "right_shoulder_pitch_joint_motor_deg": {
+      "start": 9.358989715576172,
+      "waist": 9.12976884841919,
+      "action": 9.656644344329834
+    },
+    "right_shoulder_pitch_joint_pose_deg": {
+      "start": 6.128579378128052,
+      "waist": 6.743173360824585,
+      "action": 7.975213289260864
+    },
+    "right_shoulder_roll_joint_motor_deg": {
+      "start": 7.767629384994507,
+      "waist": 8.245390892028809,
+      "action": 8.271856307983398
+    },
+    "right_shoulder_roll_joint_pose_deg": {
+      "start": 4.789152145385742,
+      "waist": 5.746427774429321,
+      "action": 6.426532030105591
+    },
+    "right_shoulder_yaw_joint_motor_deg": {
+      "start": 7.308300018310547,
+      "waist": 7.920191049575806,
+      "action": 7.521285057067871
+    },
+    "right_shoulder_yaw_joint_pose_deg": {
+      "start": 4.584861755371094,
+      "waist": 4.236349582672119,
+      "action": 4.524128675460815
+    },
+    "right_elbow_joint_motor_deg": {
+      "start": 9.600177764892578,
+      "waist": 10.344939708709717,
+      "action": 11.375947952270508
+    },
+    "right_elbow_joint_pose_deg": {
+      "start": 10.167327880859375,
+      "waist": 11.741875171661377,
+      "action": 12.926538944244385
+    },
+    "right_wrist_roll_joint_motor_deg": {
+      "start": 3.4679569005966187,
+      "waist": 3.9794663190841675,
+      "action": 4.293643474578857
+    },
+    "right_wrist_roll_joint_pose_deg": {
+      "start": 2.637642979621887,
+      "waist": 3.052404761314392,
+      "action": 3.6312615871429443
+    },
+    "right_wrist_pitch_joint_motor_deg": {
+      "start": 3.4459179639816284,
+      "waist": 3.735765814781189,
+      "action": 3.8567546606063843
+    },
+    "right_wrist_pitch_joint_pose_deg": {
+      "start": 5.770688533782959,
+      "waist": 5.896512508392334,
+      "action": 6.046442985534668
+    },
+    "right_wrist_yaw_joint_motor_deg": {
+      "start": 8.707219123840332,
+      "waist": 9.712246894836426,
+      "action": 10.109817504882812
+    },
+    "right_wrist_yaw_joint_pose_deg": {
+      "start": 11.02952766418457,
+      "waist": 12.454493045806885,
+      "action": 12.3647141456604
+    }
+  }
+}
