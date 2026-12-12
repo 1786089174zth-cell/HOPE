@@ -1,0 +1,193 @@
+{
+  "session": "ft48-reachable-20261212",
+  "source": "e89a99ba4efb9ae9b383ee61a136236a5e0b95e1",
+  "seed": 17,
+  "hashes": {
+    "FT48-v8-training.zip": "6a6597395f4b1177c349f99d451d7f3474b2c565158eeeb95420a620f21b970f",
+    "isolated/FT48_KIT.json": "8445d0afb3046b3b72a34c81fcebae94e14135887d328665e8da833e351306da",
+    "base.json": "36cf0bc60a58811a25a92a76f40222287bc69daf8ff2bcf22a78e98de13cf65a",
+    "gpu-test01.json": "191842cc4247d1784f35cdd8b7d5cbbea2ee6bd2fb81f58c46a45542a6f16a3a",
+    "gpu-full01.json": "7dae7cd57c5550428c73e0395cd23b3ae7bce43723e6b56f8e31605d3b128b38",
+    "gpu-208a.json": "99d7d381d06cc53b3e87d7099e845264e137b2c9e117c4747fb2579514abd73c",
+    "gpu-208a/model_1.pt": "698356c71be5522ab806fa04079b142ccc43fbcde24a559f03109556c0626c0f",
+    "gpu-208a/model_208.pt": "bc7b4187daaaa145eac0e7a6fd2ffd976ef40214b98e6eac7c6fd2d45d08cc89",
+    "gpu-test01/model_3.pt": "aa75188c766ed489ab4b8cfedf5ebb555ebe7036e1c725e4a0adcd3af2ddbd75",
+    "kit-smoke/model_8.pt": "f49834a9fd7142e59b6a901c1ce1851663fd076a973b44820e2c6a479aceb515",
+    "kit-smoke/config.json": "b4acd21e565a1e2de3511995de0a3bcc41488252b4edfbdd33624d85589e7522",
+    "paired.npy": "fb2f42b5909260b740156946af08ffc287e691a776d0c32a039e42086f6f1b72",
+    "short_pd.npy": "def61ce14672f2afaa81c8e8f59bf873b33e59f70262ea3607e9e38fe59d153d",
+    "linux/six_ik_native.so": "bdadd14388198607114c41289d5c4676954211e9eb0e23065f3aac672db45fdf",
+    "bridge.py": "247d973e88f6d60b91dc57ae2ac8a59cecd50baa9786dc2ba711358e891e6f30",
+    "short.py": "b340290fa7f0f66f059d99c3cbcae9be5faabdfb5751a441ff0dc7432e5af520",
+    "clear.py": "cafb8fcf703102c687bff9062658ac5c2b15c1ab63f95e6708fd24e8ecbb2555",
+    "bundle208/exported/policy.onnx": "317b588dee4030112a455c40fe36ef31ec4c4e12c4925339f99d9e098f5207d4",
+    "bank/manifest.json": "301964d6af350e6a60e89c1d968e6a1589730b7d13057de0a5cdacb5e36954d2"
+  },
+  "inputs": {
+    "a3_deploy/A3_MuJoCo_Sim/aimrt_mujoco_sim/src/models/bin/cfg/model/a3_pingpong/a3_pingpong.xml": "8b06071a1a8ea60f927fa3b146007091e5348b20d979fa9db18568b7f40b4e8f",
+    "hope_training/supermimic_hope/assets/general_questions_v1_g1234_urdf2_home058_split034.npz": "1f634507c420042aa447d674c8866d097b872462b0cde4ebdab344a7c0c3dc11",
+    "hope_training/supermimic_hope/configs/ft48_reachable_fresh_s17.json": "e0390cadf4b1644344b6e6c5a50cef21f52720caeda982df22eb890f856518f4",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/adaptive_stroke_tree.npz": "df8ef1ad76a082ee105b168dceb1f39390aaa71efafb7a2f66fd4d9e604547c0",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/adaptive_teachers.npz": "ad070f0f06543e02f7bc950641921e979e80cda12c1243bd1a83100361a7317b",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/flights/heldout/packets.npz": "d0a62900893cca04b0bbfafc86a163848136dd32ce7e8885afdedf5cf840c871",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/flights/heldout_late/packets.npz": "56dff0d4c5358570a5b468cd33b4da223bbc7310b1b7a3787120849611e8c302",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/flights/train/packets.npz": "3577a91f085cd1c146e56ec33b1115238c0c176f669b970245c7cd3ce108fa64",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/flights/train_boundary/packets.npz": "318cb9fae99461be4c3cc31d14f0d62b825f33e79638a02477eedb9140307770",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/high_forehand_teachers_v3.npz": "300731d3dfa91628c2f8e2708faed9949dfac601418f5fdcd70b5ee1fa5aa2af",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/ik_eligibility.npz": "0c536c22947b0a79ccebc67fc0ad0a2d13978c6323c3db1b59b4b39698469fe7",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/reachable_ik.npz": "82725682606b0fcf60862fd214d4b76c69768c48527c933a23c9b66ad954adc6",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/reachable_short.npz": "c7456b27389acad56ee18f25cb2a6c15e11904d63b3828e454666021da96571a",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/reachable_stroke_tree.npz": "d1b62f732419e29a04034300a75057645825a8108425edfb6a4c4e094a830e51",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/stand_backhand_left_load.npz": "07b2a35327fc69084a0effe959db60aafc156438ffd766addd008814c105d244",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/stand_forehand_right_load_smooth.npz": "ee56804e3c48fc181239b0b052e91b80ea30d5dc96839ac8cc19be6e794f67aa",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/stand_forehand_video.npz": "cefabfb5454085184db6644271cb04f5325e077e959174a4e00ff3c5f7946f85",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/stream_teachers_v2.npz": "3cf11f6980f514425a071d27578311389b54eccb50287cfec35403b0bf7aadac",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/teacher_checks_v2.npz": "ac65539f9b9c9c59857d884d82e65fd072d176670d0eaa68b6b7a08de66ba0bd",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/teachers.npz": "be23a213ef70ae61cba9e9959a331470f7743ffe054b663cad6c53b4e9343d83",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/verified_stroke_tree.npz": "764b8375947481c76f02f66d7d474251495bb1c2d9490ff32953301cb07df3ec",
+    "hope_training/whole_body_tracking/assets/wide_stroke_v26_urdf2_plane058_20261110/stand_backhand.npz": "415e48c80dc1d879a05c15f985958fe20726ed686b3b4b6aa0cad7f88955cccd",
+    "hope_training/whole_body_tracking/assets/wide_stroke_v26_urdf2_plane058_20261110/stand_forehand.npz": "f0da6402188a0da03e40f28ba62c89eddc8f170e050d75b4da08efe2db616b83",
+    "hope_training/whole_body_tracking/assets/wide_stroke_v26_urdf2_plane058_20261110/step_backhand.npz": "06af6203ff54de8604a4e139bb6c065b1f00b7f26264db1ed22023683afddef4",
+    "ft48-v8-inputs/teachers/E10--train_verified.npz": "7286146cb3fb8a61effce0d733a5692d58185be81198e1b04b930359834e6ca1",
+    "ft48-v8-inputs/teachers/E10--heldout_verified.npz": "bfffdf6eb74a175b4791d806f6b1a19d06e4355e0531ee068e272b178a3c8a27"
+  },
+  "stages": {
+    "flights": "f1f96f07e21db5b34c21160468964080c79388768422e876dd2f33445e6ece36",
+    "ik": "7c665cb29b23905f30cf2f8f4592ba819a426c736f837729518123ac74daa233",
+    "receiver": "reachable-v8"
+  },
+  "receiver": {
+    "heldout": {
+      "v6": {
+        "matched": 852,
+        "locked": 851,
+        "certified": 799,
+        "hand_match": 825,
+        "stroke_match": 758,
+        "matched_in_budget": 435,
+        "hand_switches": 15,
+        "stroke_switches": 40,
+        "median_hand_ms": 541,
+        "median_stroke_ms": 462
+      },
+      "v7": {
+        "matched": 852,
+        "locked": 851,
+        "certified": 796,
+        "hand_match": 823,
+        "stroke_match": 754,
+        "matched_in_budget": 624,
+        "hand_switches": 3,
+        "stroke_switches": 35,
+        "median_hand_ms": 564,
+        "median_stroke_ms": 478
+      },
+      "v8": {
+        "matched": 852,
+        "locked": 851,
+        "certified": 812,
+        "hand_match": 783,
+        "stroke_match": 715,
+        "matched_in_budget": 582,
+        "hand_switches": 0,
+        "stroke_switches": 0,
+        "median_hand_ms": 564,
+        "median_stroke_ms": 471
+      }
+    },
+    "heldout_late": {
+      "v6": {
+        "matched": 852,
+        "locked": 851,
+        "certified": 803,
+        "hand_match": 829,
+        "stroke_match": 766,
+        "matched_in_budget": 120,
+        "hand_switches": 0,
+        "stroke_switches": 0,
+        "median_hand_ms": 346,
+        "median_stroke_ms": 335
+      },
+      "v7": {
+        "matched": 852,
+        "locked": 851,
+        "certified": 803,
+        "hand_match": 829,
+        "stroke_match": 766,
+        "matched_in_budget": 212,
+        "hand_switches": 0,
+        "stroke_switches": 0,
+        "median_hand_ms": 347,
+        "median_stroke_ms": 346
+      },
+      "v8": {
+        "matched": 852,
+        "locked": 851,
+        "certified": 821,
+        "hand_match": 793,
+        "stroke_match": 724,
+        "matched_in_budget": 158,
+        "hand_switches": 0,
+        "stroke_switches": 0,
+        "median_hand_ms": 348,
+        "median_stroke_ms": 346
+      }
+    },
+    "train_boundary": {
+      "v6": {
+        "matched": 1015,
+        "locked": 1015,
+        "certified": null,
+        "hand_match": 806,
+        "stroke_match": 766,
+        "matched_in_budget": 238,
+        "hand_switches": 80,
+        "stroke_switches": 116,
+        "median_hand_ms": 360,
+        "median_stroke_ms": 352
+      },
+      "v7": {
+        "matched": 1015,
+        "locked": 1015,
+        "certified": null,
+        "hand_match": 780,
+        "stroke_match": 743,
+        "matched_in_budget": 672,
+        "hand_switches": 17,
+        "stroke_switches": 65,
+        "median_hand_ms": 396,
+        "median_stroke_ms": 390
+      },
+      "v8": {
+        "matched": 1015,
+        "locked": 1015,
+        "certified": null,
+        "hand_match": 772,
+        "stroke_match": 727,
+        "matched_in_budget": 663,
+        "hand_switches": 0,
+        "stroke_switches": 0,
+        "median_hand_ms": 410,
+        "median_stroke_ms": 392
+      }
+    }
+  },
+  "training": {
+    "gpu-208a": {
+      "iteration": 205,
+      "policy/grad_norm": 27.829071044921875,
+      "policy/value_loss": 0.4481622874736786,
+      "wm/loss": 0.0025968330446630716,
+      "wm_cuda_graph": true,
+      "policy_cuda_graph": true
+    },
+    "kit-smoke": {
+      "iteration": 7,
+      "policy/grad_norm": 24.619367599487305,
+      "policy/value_loss": 0.18129338324069977,
+      "wm/loss": 0.07785353064537048,
+      "wm_cuda_graph": true,
+      "policy_cuda_graph": true
+    }
+  }
+}
