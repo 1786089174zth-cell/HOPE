@@ -938,6 +938,7 @@ class FourStrokeTask:
         self.hold_ref[7:13] = 0.0
         self.hold_ref[13 + NJ:] = 0.0
         self.short_ready_rows = None
+        self.notice_mix = 0.  # offline verifiers can disable the fixed notice curriculum
         if cfg.reachable and not cfg.smooth_forehands:
             raise ValueError("v8 requires the smooth six-stroke clock")
         if cfg.smooth_forehands:
@@ -1130,7 +1131,6 @@ class FourStrokeTask:
             self.notice_cdf = torch.tensor(weights.cumsum()[:-1], **f32)
             self.notice_lower = torch.tensor([20, 16, 13, 11, 9], device=dev)
             self.notice_span = torch.tensor([41, 4, 3, 2, 2], device=dev)
-            self.notice_mix = 0.
         self.q_dq = torch.tensor(adapter["delta_q"][keep], **f32)
         self.q_ddq = torch.tensor(adapter["delta_dq"][keep], **f32)
         self.q_family = torch.tensor(family, device=dev)
