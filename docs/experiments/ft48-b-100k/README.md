@@ -2,6 +2,16 @@
 
 交接入口。这里记录了两轮训练、训练采样曲线和逐球评测。当前模型为从零训练的 100,000 轮 FT48-B EMA。连续 Planner SuperGate 的 25 个已测 checkpoint 中，最终模型合法回球 924/1,200，排名第一。分支的代码基线是本轮训练提交 `a7556988532490648fc843b902ef4287fa0407a5`。
 
+## 原始记录索引
+
+| 分类 | 文件数 | 查阅 |
+|---|---:|---|
+| 配置、提交、数据验收、checkpoint 评测及专项诊断摘要 | 111 | [逐文件路径、大小和 SHA-256](inventory/summary.csv) |
+| 扩充库比对、留出评估、SuperGate、FT48 和动作诊断逐球证据 | 227 | [逐文件路径、大小和 SHA-256](inventory/per-ball.csv) |
+| 本轮 100,000 轮原始训练记录 | 2 | [逐文件原始及压缩摘要](inventory/current-logs.csv) · [metrics.jsonl.gz](https://github.com/1786089174zth-cell/HOPE/releases/download/ft48-b-fresh-s17-early-milestones/current-metrics.jsonl.gz) · [train.log.gz](https://github.com/1786089174zth-cell/HOPE/releases/download/ft48-b-fresh-s17-early-milestones/current-train.log.gz) |
+
+前两张索引的第二列是相对本实验目录的路径。内容完全相同的文件共用一个归档副本，每条原始路径均保留。日志以 gzip 无损保存，解压即可按行读取。
+
 ## 看曲线
 
 两轮各自从第 0 轮对齐。蓝色是 FT48-B，橙色是上一轮六动作。每 25 轮一条原始记录，本轮 4,000 条（0–99,975），上一轮 2,739 条（0–68,450）。停止后的横轴留空。两轮各抽查 100 条 W&B 云端记录，比对 reward、分组计数和综合合法率；详见 [核对记录](data/wandb-crosscheck.json)。

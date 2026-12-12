@@ -1,0 +1,3 @@
+source,bytes,source_sha256,download_url,gzip_bytes,gzip_sha256
+metrics.jsonl,45398179,61b83415dd5c829d9f03bb804402b17ebbdedca18687e50030e31c9b4fc2d0f2,https://github.com/1786089174zth-cell/HOPE/releases/download/ft48-b-fresh-s17-early-milestones/current-metrics.jsonl.gz,8356394,525027564e6c3e40a8e0311803385ab3d6853a94424de1048ab6e25a32eb2d96
+train.log,1080044,c2840d0cf800f3858bdff979ff545c3a78884dc505b3d8a86e3da061dd7b5e61,https://github.com/1786089174zth-cell/HOPE/releases/download/ft48-b-fresh-s17-early-milestones/current-train.log.gz,94135,89f24c5d3678c4e0630c6ff865e7f3ad38fdfed79b511cb3a2cfef7215ff475b

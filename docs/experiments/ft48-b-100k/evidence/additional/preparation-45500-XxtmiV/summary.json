@@ -1,0 +1,16 @@
+{
+  "checkpoint": "/home/tianhe/ppq004-view/preparation-45500-XxtmiV/model_45500.pt",
+  "iteration": 45500,
+  "actor": "actor_ema",
+  "seed": 17,
+  "sha256": "12a7e4f42eb7c4c9587839bfb1c3c5bd29634b0fd8e66a2906425ef42f12fdb6",
+  "physics": "nominal native MuJoCo",
+  "scorer": "check_window_landing.score (1 ms mesh)",
+  "suites": {
+    "continuous": {
+      "attempts": 852,
+      "contacts": 815,
+      "legal_returns": 711
+    }
+  }
+}

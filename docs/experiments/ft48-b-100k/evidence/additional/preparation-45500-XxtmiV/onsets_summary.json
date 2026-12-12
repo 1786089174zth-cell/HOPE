@@ -1,0 +1,210 @@
+{
+  "replay": {
+    "checkpoint": "/home/tianhe/ppq004-view/preparation-45500-XxtmiV/model_45500.pt",
+    "iteration": 45500,
+    "actor": "actor_ema",
+    "seed": 17,
+    "sha256": "12a7e4f42eb7c4c9587839bfb1c3c5bd29634b0fd8e66a2906425ef42f12fdb6",
+    "physics": "nominal native MuJoCo",
+    "scorer": "check_window_landing.score (1 ms mesh)",
+    "suites": {
+      "continuous": {
+        "attempts": 852,
+        "contacts": 815,
+        "legal_returns": 711
+      }
+    }
+  },
+  "counts": {
+    "total": 852,
+    "visible": 851,
+    "hand_locked": 851,
+    "final_locked": 851,
+    "early_200ms": 306,
+    "qualified": 803
+  },
+  "primary": {
+    "categories": {
+      "teacher_pre_actor_post": 62,
+      "both_pre": 383,
+      "teacher_no_pre": 237,
+      "teacher_boundary": 72,
+      "teacher_pre_actor_boundary": 49
+    },
+    "matrix": {
+      "pre": {
+        "pre": 383,
+        "boundary": 49,
+        "post": 62,
+        "none": 0
+      },
+      "boundary": {
+        "pre": 2,
+        "boundary": 1,
+        "post": 69,
+        "none": 0
+      },
+      "post": {
+        "pre": 5,
+        "boundary": 5,
+        "post": 217,
+        "none": 0
+      },
+      "none": {
+        "pre": 1,
+        "boundary": 0,
+        "post": 9,
+        "none": 0
+      }
+    },
+    "teacher_pre": 494,
+    "both_pre": 383,
+    "fraction": 0.7753036437246964,
+    "paired_n": 793,
+    "median_delay_ms": 40.0,
+    "quartiles_ms": [
+      -20.0,
+      80.0
+    ]
+  },
+  "sensitivity": {
+    "0.75": {
+      "categories": {
+        "teacher_pre_actor_post": 51,
+        "both_pre": 405,
+        "teacher_no_pre": 233,
+        "teacher_boundary": 73,
+        "teacher_pre_actor_boundary": 41
+      },
+      "matrix": {
+        "pre": {
+          "pre": 405,
+          "boundary": 41,
+          "post": 51,
+          "none": 0
+        },
+        "boundary": {
+          "pre": 4,
+          "boundary": 0,
+          "post": 69,
+          "none": 0
+        },
+        "post": {
+          "pre": 4,
+          "boundary": 4,
+          "post": 216,
+          "none": 0
+        },
+        "none": {
+          "pre": 1,
+          "boundary": 1,
+          "post": 7,
+          "none": 0
+        }
+      },
+      "teacher_pre": 497,
+      "both_pre": 405,
+      "fraction": 0.8148893360160966,
+      "paired_n": 794,
+      "median_delay_ms": 40.0,
+      "quartiles_ms": [
+        -20.0,
+        60.0
+      ]
+    },
+    "1.0": {
+      "categories": {
+        "teacher_pre_actor_post": 62,
+        "both_pre": 383,
+        "teacher_no_pre": 237,
+        "teacher_boundary": 72,
+        "teacher_pre_actor_boundary": 49
+      },
+      "matrix": {
+        "pre": {
+          "pre": 383,
+          "boundary": 49,
+          "post": 62,
+          "none": 0
+        },
+        "boundary": {
+          "pre": 2,
+          "boundary": 1,
+          "post": 69,
+          "none": 0
+        },
+        "post": {
+          "pre": 5,
+          "boundary": 5,
+          "post": 217,
+          "none": 0
+        },
+        "none": {
+          "pre": 1,
+          "boundary": 0,
+          "post": 9,
+          "none": 0
+        }
+      },
+      "teacher_pre": 494,
+      "both_pre": 383,
+      "fraction": 0.7753036437246964,
+      "paired_n": 793,
+      "median_delay_ms": 40.0,
+      "quartiles_ms": [
+        -20.0,
+        80.0
+      ]
+    },
+    "1.25": {
+      "categories": {
+        "teacher_pre_actor_post": 73,
+        "both_pre": 366,
+        "teacher_no_pre": 238,
+        "teacher_boundary": 72,
+        "teacher_pre_actor_boundary": 54
+      },
+      "matrix": {
+        "pre": {
+          "pre": 366,
+          "boundary": 54,
+          "post": 73,
+          "none": 0
+        },
+        "boundary": {
+          "pre": 2,
+          "boundary": 1,
+          "post": 69,
+          "none": 0
+        },
+        "post": {
+          "pre": 4,
+          "boundary": 4,
+          "post": 219,
+          "none": 0
+        },
+        "none": {
+          "pre": 1,
+          "boundary": 0,
+          "post": 10,
+          "none": 0
+        }
+      },
+      "teacher_pre": 493,
+      "both_pre": 366,
+      "fraction": 0.742393509127789,
+      "paired_n": 792,
+      "median_delay_ms": 60.0,
+      "quartiles_ms": [
+        -20.0,
+        80.0
+      ]
+    }
+  },
+  "confirmed_jumps_without_sustained_pre": 8,
+  "revised": 86,
+  "revised_strictly_pre": 82,
+  "missing_paired_reference_after_lock": 37,
+  "qualified_hits": 771,
+  "qualified_legal": 671
+}

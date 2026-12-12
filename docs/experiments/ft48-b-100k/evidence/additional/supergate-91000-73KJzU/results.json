@@ -1,0 +1,47 @@
+{
+  "iteration": 91000,
+  "weights": "actor_ema",
+  "run": "ft48-B-fresh-s17-100k-WTHzRo",
+  "checkpoint_sha256": "a7b8faed13e520c044f13a4db6c4376f46257427095c289747e12c4bb2d08581",
+  "planner": "HOPE continuous",
+  "summary": {
+    "trials": 1200,
+    "contact_trials": 1156,
+    "legal_returns": 892,
+    "valid_plan_trials": 1200,
+    "naturally_completed_trials": 1200,
+    "fall_indicator_trials": 0,
+    "by_actual_swing_sign": {
+      "-1": {
+        "trials": 701,
+        "contact_trials": 682,
+        "legal_returns": 577,
+        "valid_plan_trials": 701,
+        "naturally_completed_trials": 701,
+        "fall_indicator_trials": 0
+      },
+      "0": {
+        "trials": 0,
+        "contact_trials": 0,
+        "legal_returns": 0,
+        "valid_plan_trials": 0,
+        "naturally_completed_trials": 0,
+        "fall_indicator_trials": 0
+      },
+      "1": {
+        "trials": 499,
+        "contact_trials": 474,
+        "legal_returns": 315,
+        "valid_plan_trials": 499,
+        "naturally_completed_trials": 499,
+        "fall_indicator_trials": 0
+      }
+    }
+  },
+  "vs_90000": {
+    "newly_legal": 20,
+    "no_longer_legal": 17,
+    "net_legal": 3,
+    "delta_contacts": 8
+  }
+}

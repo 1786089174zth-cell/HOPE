@@ -1,0 +1,27 @@
+{
+  "counts": {
+    "native": {
+      "n": 1200,
+      "contacts": 1026,
+      "legal": 415,
+      "legal_given_contact": 0.4044834307992203,
+      "old_contacts": 1008,
+      "old_legal": 507,
+      "gained_legal": 46,
+      "lost_legal": 138,
+      "net_legal": -92
+    },
+    "stream": {
+      "n": 1200,
+      "contacts": 1155,
+      "legal": 833,
+      "legal_given_contact": 0.7212121212121212,
+      "old_contacts": 1158,
+      "old_legal": 742,
+      "gained_legal": 124,
+      "lost_legal": 33,
+      "net_legal": 91
+    }
+  },
+  "status": "verified"
+}
