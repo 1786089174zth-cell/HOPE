@@ -73,5 +73,60 @@ def test_shared_recipe_reuses_v8_assets_without_shortening_fixed_notices():
     v8 = json.loads((configs/"ft48_reachable_fresh_s17.json").read_text())
     v9 = json.loads((configs/"ft48_shared_fresh_s17.json").read_text())
     assert v8["task"]["fixed_notice_weights"]
-    assert v9["task"] == dict(v8["task"], shared_forehands=True, fixed_notice_weights=[])
+    assert v9["task"] == dict(v8["task"], shared_forehands=True, fixed_notice_weights=[],
+                              shared_ik_sha256=mixed_six.sha(mixed_six.ASSETS/"shared_ik.npz"))
     assert v9["resume"] is None
+
+
+def test_follow_through_lift_and_recovery_have_consistent_velocities():
+    t = torch.tensor([-.10, .0, .10, .17, .4, .61, .88, 1.19, 1.56, 1.58], dtype=torch.float64)
+    rest = torch.arange(10, dtype=t.dtype)*.02
+    speed = torch.ones((len(t), 10), dtype=t.dtype)*.06
+
+    def sample(time, f):
+        return mixed_six.recover_forehands(time, torch.full_like(time, f), torch.full_like(time, .24),
+                                            time[:, None]*speed, speed, rest)
+
+    for f in (2, 4):
+        q, v = sample(t, f)
+        torch.testing.assert_close(q[:3], t[:3, None]*speed[:3])
+        torch.testing.assert_close(v[:3], speed[:3])
+        assert abs(q[4, 3] - (.4*.06-.24)) < 1e-7
+        torch.testing.assert_close(q[-2:], rest.expand(2, -1))
+        torch.testing.assert_close(v[-2:], torch.zeros_like(v[-2:]))
+        h = 1e-6
+        derivative = (sample(t+h, f)[0] - sample(t-h, f)[0])/(2*h)
+        torch.testing.assert_close(v, derivative, atol=1e-7, rtol=1e-6)
+    for f in (0, 1, 3, 5):
+        q, v = sample(t, f)
+        torch.testing.assert_close(q, t[:, None]*speed)
+        torch.testing.assert_close(v, speed)
+
+
+def test_shared_patch_only_updates_bound_training_teachers():
+    import json
+    import numpy as np
+    import pytest
+    from pathlib import Path
+    from types import SimpleNamespace
+    from supermimic_hope.core.verified_strokes import apply_shared_ik
+
+    recipe = Path(__file__).resolve().parents[1]/"configs/ft48_shared_fresh_s17.json"
+    cfg = SimpleNamespace(**json.loads(recipe.read_text())["task"])
+    with np.load(mixed_six.ASSETS/"shared_ik.npz") as z:
+        raw, family, ok = z["raw"], z["family"], z["valid"]
+        previous, current, amp = z["previous"], z["params"], z["amp"]
+    pairs = np.zeros((len(raw), 6), dtype=np.int32)
+    pairs[np.arange(len(raw)), family] = np.arange(1, len(raw)+1)
+    params = np.vstack([np.zeros((1, 17), np.float32), previous])
+    lift, rejected = apply_shared_ik(cfg, raw, family, pairs, params, len(raw))
+    np.testing.assert_array_equal(rejected, np.flatnonzero(~ok))
+    np.testing.assert_array_equal(params[1:][ok], current[ok])
+    np.testing.assert_array_equal(params[1:][~ok], previous[~ok])
+    np.testing.assert_array_equal(lift[1:], amp)
+    assert lift[0] == 0 and not params[0].any()
+    with pytest.raises(ValueError, match="base IK"):
+        apply_shared_ik(cfg, raw, family, pairs, params, len(raw))
+    cfg.planner_replay_split = "heldout"
+    with pytest.raises(ValueError, match="split"):
+        apply_shared_ik(cfg, raw, family, pairs, params, len(raw))

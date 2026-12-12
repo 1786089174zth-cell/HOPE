@@ -125,10 +125,12 @@ def compile_native(path):
     return importlib.import_module("six_ik_native")
 
 class Clocks:
-    def __init__(self, config, native, threads, *, cpu=False, original_path=False):
+    def __init__(self, config, native, threads, *, cpu=False, original_path=False, base_ik=False):
         cfg = from_dict(TrainCfg, json.loads(config.read_text()))
         if not (cfg.task.mixed_six_revised and cfg.task.mixed_six_early_prepare and cfg.task.retime_probability==0):
             raise ValueError("The verifier needs the six-stroke v3 reference clock")
+        if base_ik:
+            cfg.task.shared_ik_sha256 = ""
         if cpu:
             from entry_replica import CpuSim
             cfg.device = "cpu"

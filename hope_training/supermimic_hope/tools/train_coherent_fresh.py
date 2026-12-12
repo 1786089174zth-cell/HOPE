@@ -64,6 +64,8 @@ def main(argv=None):
                 or file_sha(ASSETS / 'reachable_short.npz') != cfg.task.short_ready_sha256
                 or file_sha(ASSETS / 'reachable_ik.npz') != cfg.task.refined_ik_sha256)):
             raise ValueError('v8 receiver or IK checksum mismatch')
+        if cfg.task.shared_forehands and file_sha(ASSETS / 'shared_ik.npz') != cfg.task.shared_ik_sha256:
+            raise ValueError('V9 IK checksum mismatch')
         if cfg.task.adaptive_teacher_sha256 and (
                 not selector.adaptive or file_sha(ASSETS / 'adaptive_teachers.npz') != cfg.task.adaptive_teacher_sha256):
             raise ValueError('Adaptive teacher checksum or selector mismatch')
@@ -75,7 +77,7 @@ def main(argv=None):
                    recipe=str(recipe), recipe_sha256=file_sha(recipe),
                    short_ready_sha256=cfg.task.short_ready_sha256,
                    reachable=cfg.task.reachable, refined_ik_sha256=cfg.task.refined_ik_sha256,
-                   shared_forehands=cfg.task.shared_forehands,
+                   shared_forehands=cfg.task.shared_forehands, shared_ik_sha256=cfg.task.shared_ik_sha256,
                    smooth_forehands=cfg.task.smooth_forehands,
                    selector_sha256=cfg.task.verified_selector_sha256,
                    adaptive_teacher_sha256=cfg.task.adaptive_teacher_sha256,

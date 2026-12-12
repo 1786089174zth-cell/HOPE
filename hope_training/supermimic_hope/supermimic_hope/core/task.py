@@ -465,6 +465,7 @@ class TaskCfg:
     reachable: bool = False
     refined_ik_sha256: str = ""
     short_ready_sha256: str = ""
+    shared_ik_sha256: str = ""
     shared_forehands: bool = False  # v9 short-clock 3/5 preparation
     smooth_forehands: bool = False  # v7 motion and receiver are a single training contract
     waist_overspeed: float = 0.  # signed reward weight for excess normal speed on a central backhand
@@ -1067,6 +1068,14 @@ class FourStrokeTask:
                     self.short_ready_rows = [torch.as_tensor(v, device=dev) for v in pools]
                     self.short_ready_mask = torch.zeros(len(raw), device=dev, dtype=torch.bool)
                     self.short_ready_mask[torch.cat(self.short_ready_rows)] = True
+                self.forehand_lift = None
+                if cfg.shared_ik_sha256 and cfg.planner_replay_split == "train":
+                    from .verified_strokes import apply_shared_ik
+                    lifts, rejected = apply_shared_ik(cfg, raw, family, pairs, params, self.professor_count)
+                    self.forehand_lift = torch.as_tensor(lifts, device=dev)
+                    if len(rejected):
+                        print(f"[V9 IK] excluding {len(rejected)} fixed draws from training", flush=True)
+                        train_eligible[rejected] = False
                 self.teacher_pairs = torch.as_tensor(pairs, device=dev)
                 self.teacher_params = torch.as_tensor(params, device=dev)
                 adapter.update(waist=params[chosen, :3], delta_q=params[chosen, 3:10], delta_dq=params[chosen, 10:])
@@ -1775,6 +1784,12 @@ class FourStrokeTask:
         if getattr(self, "revised", False):
             ref[:, 13 + self.waist_joints] += a[:, None] * waist
             ref[:, 13 + NJ + self.waist_joints] += da[:, None] * waist
+        if getattr(self.cfg, "shared_forehands", False):
+            from .mixed_six import recover_forehands
+            joints = self.stroke_joints
+            lift = self.forehand_lift[pair.long()] if self.forehand_lift is not None else torch.zeros_like(r)
+            ref[:, 13+joints], ref[:, 13+NJ+joints] = recover_forehands(
+                -r, f, lift, ref[:, 13+joints], ref[:, 13+NJ+joints], self.hold_ref[13+joints])
         if getattr(self, "short_ready_rows", None) is not None:
             from .mixed_six import short_ready_weight
             short = (~self.causal_active & self.short_ready_mask[row] & (self.q_family[row] == f)

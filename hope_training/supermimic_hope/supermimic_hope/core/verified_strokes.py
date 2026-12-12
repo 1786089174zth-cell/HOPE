@@ -205,6 +205,33 @@ def apply_refinement(cfg, raw, family, pairs, params):
         params[pairs[idx, stroke]] = new
 
 
+def apply_shared_ik(cfg, raw, family, pairs, params, limit):
+    """Map the V9 supplement onto original fixed rows after bank expansion."""
+    path = mixed_six.ASSETS / "shared_ik.npz"
+    if (not cfg.shared_forehands or cfg.planner_replay_split != "train"
+            or mixed_six.sha(path) != cfg.shared_ik_sha256):
+        raise ValueError("Invalid V9 IK asset or split")
+    with np.load(path, allow_pickle=False) as data:
+        rows, stroke, new = data["raw"], data["family"], data["params"]
+        amp, valid = data["amp"], data["valid"]
+        idx = np.searchsorted(raw, rows)
+        if (str(data["selector"]) != cfg.verified_selector_sha256 or str(data["ik"]) != cfg.refined_ik_sha256
+                or rows.ndim != 1 or not np.all(rows[1:] > rows[:-1]) or np.any(idx >= limit)
+                or not np.array_equal(raw[idx], rows) or not np.array_equal(family[idx], stroke)
+                or not np.isin(stroke, [2, 4]).all() or valid.shape != rows.shape or valid.dtype != bool
+                or new.shape != (len(rows), 17) or not np.isfinite(new).all()
+                or amp.shape != rows.shape or not np.isin(amp, np.array([0, .12, .24, .36], np.float32)).all()):
+            raise ValueError("V9 expects sorted fixed forehand teachers")
+        keys = pairs[idx, stroke]
+        if (not keys.all() or len(np.unique(keys)) != len(keys)
+                or not np.array_equal(params[keys], data["previous"])):
+            raise ValueError("V9 base IK mismatch")
+        params[keys[valid]] = new[valid]
+        lift = np.zeros(len(params), np.float32)
+        lift[keys[valid]] = amp[valid]
+    return lift, idx[~valid]
+
+
 def short_ready_pairs(cfg, raw, family, pairs, limit, lead):
     path = mixed_six.ASSETS / "reachable_short.npz"
     if not cfg.reachable or mixed_six.sha(path) != cfg.short_ready_sha256:

@@ -26,8 +26,15 @@ def check(recipe, native, out, threads):
             from supermimic_hope import a3
             from supermimic_hope.core.mixed_six import SHARED_FOREHAND_BLENDS
             grids = []
-            for _, weight in SHARED_FOREHAND_BLENDS:
-                blend = task.shared_base[f].lerp(task.fast_clip[f], weight).cpu().numpy().astype(float)
+            paths = [(w, task.shared_base[f].lerp(task.fast_clip[f], w)) for _, w in SHARED_FOREHAND_BLENDS]
+            # The modified adapters are also used with regular and long-notice V8 poses.
+            # Negative markers distinguish the two fallbacks in failed.csv.
+            with np.load(verify.six.ASSETS/"shared_ik.npz") as patch:
+                use = (patch["family"] == f) & patch["valid"]
+                updated = np.searchsorted(task.raw_bank_rows, patch["raw"][use])
+            paths.extend([(-1., task.clip[f]), (-2., task.original_clip[f])])
+            for weight, trajectory in paths:
+                blend = trajectory.cpu().numpy().astype(float)
                 curve = CubicHermiteSpline(np.arange(len(blend))*task.dt, blend[:, 13:44],
                                            blend[:, 44:], axis=0)
                 times = np.arange(count)*task.dt/2
@@ -46,8 +53,9 @@ def check(recipe, native, out, threads):
                 clock.gate_pos[f][:count, :10] = clock.tensor(grid[:, 7+verify.ADAPTED])
                 clock.gate_vel[f][:count, :10] = clock.tensor(rates[0][:, verify.ADAPTED])
             bad_limits = bad_gap = 0
-            for start in range(0, len(rows), 1024):
-                idx = rows[start:start+1024]
+            checked = rows if weight > 0 else updated
+            for start in range(0, len(checked), 1024):
+                idx = checked[start:start+1024]
                 params = task.teacher_params[pairs[idx]].numpy()
                 limits = clock.check_limits(f, params)
                 clear = clock.native.clear(grid, params).astype(bool)
@@ -56,7 +64,7 @@ def check(recipe, native, out, threads):
                 for j in np.flatnonzero(~(limits & clear)):
                     failures.append((task.raw_bank_rows[idx[j]], f+1, int(limits[j]), int(clear[j]),
                                      round(100*weight)))
-            print(f+1, weight, len(rows), "limit failures", bad_limits, "clearance failures", bad_gap, flush=True)
+            print(f+1, weight, len(checked), "limit failures", bad_limits, "clearance failures", bad_gap, flush=True)
     np.savetxt(out/"failed.csv", np.asarray(failures, dtype=np.int64).reshape(-1, 5),
                delimiter=",", fmt="%d", header="raw,stroke,limits,clearance,weight_pct")
     if task.cfg.reachable and not failures:

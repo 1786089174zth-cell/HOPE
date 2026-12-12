@@ -204,6 +204,39 @@ def shared_forehand_weight(lead, family):
     return torch.where(enabled, weight, 0.)
 
 
+def recovery_profile(t):
+    """C2 shoulder lift for low balls. Starts after the certified impact stencil."""
+    import torch
+
+    def ramp(start, span):
+        u = ((t-start)/span).clamp(0., 1.)
+        return u**3*(10.+u*(-15.+6.*u)), 30.*u.square()*(1.-u).square()/span
+
+    up, du = ramp(.10, .18)
+    down, dd = ramp(.46, .42)
+    return torch.where(t > .10, up-down, 0.), torch.where(t > .10, du-dd, 0.)
+
+
+def recover_forehands(t, family, lift, angle, velocity, rest):
+    """Return swing angles and their derivatives, keeping other families intact."""
+    import torch
+
+    up, speed = recovery_profile(t)
+    enabled = (family == 2) | (family == 4)
+    lift = torch.where(enabled, lift, 0.)
+    angle = angle.clone()
+    velocity = velocity.clone()
+    # [waist yaw, roll, pitch, right shoulder pitch, ...]
+    angle[:, 3] -= lift*up
+    velocity[:, 3] -= lift*speed
+    u = ((t-1.)/.56).clamp(0., 1.)[:, None]
+    w = u**3*(10.+u*(-15.+6.*u))
+    dw = 30.*u.square()*(1.-u).square()/.56
+    enabled = enabled[:, None]
+    return (torch.where(enabled, torch.lerp(angle, rest, w), angle),
+            torch.where(enabled, (1.-w)*velocity + dw*(rest-angle), velocity))
+
+
 def shared_forehands(original, hold):
     """Same nominal waist/arm swing for 3 and 5; keep their different leg loads.
 
