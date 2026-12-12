@@ -59,7 +59,8 @@ def prep_limits(clock, f, params):
 def grade_with_recovery(clock, f, params, q, vel, lead):
     pose, speed = clock.exact_pose(f, params, q, vel)
     grade, _ = clock.grade(f, params, q, vel, lead, pose, speed)
-    grade[~prep_limits(clock, f, params)] = 3
+    if not clock.task.cfg.professor_timing:  # v10 uses one preparation path for all notices
+        grade[~prep_limits(clock, f, params)] = 3
     amps = np.zeros(len(grade), np.float32)
     old = clock.gate_pos[f], clock.gate_vel[f]
     try:
@@ -83,6 +84,8 @@ def grade_with_recovery(clock, f, params, q, vel, lead):
 def solve(recipe, native, output, threads):
     clock = verify.Clocks(recipe, native, threads, cpu=True, base_ik=True)
     task = clock.task
+    if task.cfg.professor_timing:
+        raise ValueError("This command rebuilds V9 fixed teachers only")
     assert task.cfg.shared_forehands and task.cfg.planner_replay_split == "train"
     for f in (2, 4):
         z = np.load(output/f"fixed{f+1}.npz")

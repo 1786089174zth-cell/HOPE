@@ -232,6 +232,30 @@ def apply_shared_ik(cfg, raw, family, pairs, params, limit):
     return lift, idx[~valid]
 
 
+def apply_timing_ik(cfg, raw, pairs, params, lifts):
+    """Update only the V9 training pairs affected by the standing clock."""
+    path = mixed_six.ASSETS / "timing_ik.npz"
+    if (cfg.planner_replay_split != "train" or not cfg.professor_timing
+            or mixed_six.sha(path) != cfg.timing_ik_sha256):
+        raise ValueError("Invalid standing timing supplement or split")
+    with np.load(path, allow_pickle=False) as patch:
+        rows, family = patch["raw"], patch["family"]
+        new, amp = patch["params"], patch["amp"]
+        idx = np.searchsorted(raw, rows)
+        if (str(patch["parent"]) != cfg.shared_ik_sha256 or not patch["ok"].all()
+                or np.any(idx >= len(raw)) or not np.array_equal(raw[idx], rows)
+                or family.shape != rows.shape or not np.isin(family, [2, 4]).all()
+                or new.shape != (len(rows), 17) or not np.isfinite(new).all()
+                or amp.shape != rows.shape or not np.isin(amp, np.array([0., .12, .24, .36], np.float32)).all()):
+            raise ValueError("Invalid standing timing pairs")
+        keys = pairs[idx, family]
+        if (not keys.all() or len(np.unique(keys)) != len(keys)
+                or not np.array_equal(params[keys], patch["previous"])
+                or not np.array_equal(lifts[keys], patch["old_lift"])):
+            raise ValueError("Standing timing requires the matching original IK and lift")
+        params[keys], lifts[keys] = new, amp
+
+
 def short_ready_pairs(cfg, raw, family, pairs, limit, lead):
     path = mixed_six.ASSETS / "reachable_short.npz"
     if not cfg.reachable or mixed_six.sha(path) != cfg.short_ready_sha256:

@@ -18,6 +18,8 @@ def compare(recipe, samples, scan, seed, unbounded, notice):
     cfg = from_dict(TrainCfg, json.loads(recipe.read_text()))
     torch.manual_seed(seed)
     n = samples*2
+    if cfg.task.professor_timing:
+        raise ValueError("This sweep assumes V9 blends. Use audit_shared_contact.py for standing timing")
     sim = Probe(n, "cpu", contact="training", friction=float(np.mean(cfg.sim.friction)), handoff=0,
                 overrides={"cone": cfg.sim.cone, "impratio": cfg.sim.impratio})
     sim.cfg = cfg.sim

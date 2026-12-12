@@ -177,6 +177,8 @@ class Clocks:
         for f in range(6):
             t = (torch.arange(140, device=cfg.device)-STRIKE_FRAME).float()*task.dt
             weights = torch.stack(_envelope(t,.60 if f==1 else .50),-1)
+            if cfg.task.professor_timing and f in (2, 4):
+                weights = task.forehand_weights.clone()
             weights[-1] = 0.  # training returns to its idle reference at LAST_FRAME
             self.weights.append(weights)
             w = weights.cpu().numpy()

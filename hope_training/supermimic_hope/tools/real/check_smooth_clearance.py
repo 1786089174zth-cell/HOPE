@@ -14,6 +14,8 @@ def check(recipe, native, out, threads):
     clock = verify.Clocks(recipe, native, threads, cpu=True)
     task = clock.task
     assert task.cfg.smooth_forehands and task.cfg.planner_replay_split == "train"
+    if task.cfg.professor_timing:
+        raise ValueError("Use audit_shared_contact.py to verify the single V10 path and its recovery lifts")
     failures = []
     for f in (2, 4):
         pairs = task.teacher_pairs[:, f].numpy()

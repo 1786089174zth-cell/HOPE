@@ -1,4 +1,4 @@
-"""Start FT48 v8 from a GitHub checkout or the standalone training kit."""
+"""Start FT48 from GitHub or the training kit. V8 is the default, with opt-in V9/V10 clocks."""
 import argparse
 import hashlib
 import json
@@ -40,7 +40,7 @@ def prepare_checkout():
             f"/{pkg}/assets/general_questions_v1_g1234_urdf2_home058_split034.npz",
             f"/{pkg}/configs/ft48_reachable_fresh_s17.json", f"/{pkg}/configs/ft48_v8_requirements.txt",
             f"/{pkg}/docs/ft48_v8.md", f"/{six}/*.npz", f"/{six}/*.json",
-            f"/{pkg}/configs/ft48_shared_fresh_s17.json", f"/{six}/flights/",
+            f"/{pkg}/configs/ft48_shared_fresh_s17.json", f"/{pkg}/configs/ft48_timing_fresh_s17.json", f"/{six}/flights/",
             "/"+ARCHIVE.relative_to(ROOT).as_posix(),
             f"/{base}/stand_forehand.npz", f"/{base}/stand_backhand.npz", f"/{base}/step_backhand.npz",
         ]
@@ -75,8 +75,11 @@ def main():
     parser.add_argument("--inputs", type=Path, default=ROOT/"ft48-v8-inputs")
     parser.add_argument("--output", type=Path, help="Fresh output directory. Defaults to runs/<timestamp>")
     parser.add_argument("--large", action="store_true", help="6144 environments, requires more GPU memory")
-    parser.add_argument("--shared-forehands", action="store_true",
-                        help="Experimental v9 forehands and uncapped fixed notices, reuses v8 inputs")
+    recipe_group = parser.add_mutually_exclusive_group()
+    recipe_group.add_argument("--professor-timing", action="store_true",
+                              help="Experimental V10 forehands using the standing stroke clock")
+    recipe_group.add_argument("--shared-forehands", action="store_true",
+                              help="Experimental v9 forehands and uncapped fixed notices, reuses v8 inputs")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true", help="Fetch and unpack v8 data in a new sparse clone")
     mode.add_argument("--check-only", action="store_true")
@@ -109,6 +112,8 @@ def main():
     import train_coherent_fresh
     prefix = "ft48-v9-" if args.shared_forehands else "ft48-v8-"
     recipe = "ft48_shared_fresh_s17.json" if args.shared_forehands else "ft48_reachable_fresh_s17.json"
+    if args.professor_timing:
+        prefix, recipe = "ft48-v10-", "ft48_timing_fresh_s17.json"
     name = prefix + ("smoke-" if args.smoke else "") + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output = (args.output or ROOT/"runs"/name).resolve()
     options = [str(data/"bank"), str(output), "--recipe", str(PKG/"configs"/recipe)]

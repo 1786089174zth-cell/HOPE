@@ -465,6 +465,8 @@ class TaskCfg:
     reachable: bool = False
     refined_ik_sha256: str = ""
     short_ready_sha256: str = ""
+    timing_ik_sha256: str = ""
+    professor_timing: bool = False  # v10, ordinary forehand clock for 3 and 5
     shared_ik_sha256: str = ""
     shared_forehands: bool = False  # v9 short-clock 3/5 preparation
     smooth_forehands: bool = False  # v7 motion and receiver are a single training contract
@@ -941,6 +943,9 @@ class FourStrokeTask:
         self.hold_ref[13 + NJ:] = 0.0
         self.short_ready_rows = None
         self.notice_mix = 0.  # offline verifiers can disable the fixed notice curriculum
+        if cfg.professor_timing and (not cfg.shared_forehands or not self.mixed_six
+                                     or any(cfg.minimum_lead[f] != .50 for f in (2, 4))):
+            raise ValueError("Standing timing needs V9 teachers and the ordinary forehand clock")
         if cfg.shared_forehands and (not cfg.reachable or cfg.fixed_notice_weights):
             raise ValueError("Shared forehands require V8 selection and original fixed notices")
         if cfg.reachable and not cfg.smooth_forehands:
@@ -952,8 +957,17 @@ class FourStrokeTask:
                 raise ValueError("v7 needs the original six-stroke clocks without extra compression")
             self.original_clip = self.clip.clone()
             self.original_ready = mixed_six.side_preparation(self.original_clip, self.hold_ref, per_stroke=True)
-            mixed_six.shape_forehands(self.clip, self.hold_ref)
-            if cfg.shared_forehands:
+            if cfg.professor_timing:
+                from .professor_timing import design
+                shaped, weights = design(self.original_clip.cpu().numpy(), cfg.minimum_lead, cfg.complete_lead)
+                self.clip = torch.as_tensor(shaped, **f32)
+                self.forehand_weights = torch.as_tensor(weights, **f32)
+                # Preserve the original arithmetic on the entire ±100 ms contact stencil.
+                ticks = torch.arange(-5, 6, device=dev, dtype=torch.float32)*self.dt
+                self.forehand_weights[55:66] = torch.stack(_envelope(ticks, .50), dim=1)
+            else:
+                mixed_six.shape_forehands(self.clip, self.hold_ref)
+            if cfg.shared_forehands and not cfg.professor_timing:
                 self.fast_clip = mixed_six.shared_forehands(self.original_clip, self.hold_ref)
                 self.shared_base = self.original_clip.clone()
                 mixed_six.shape_forehands(self.shared_base, self.hold_ref, yaw=(-.06, -.06))
@@ -1072,6 +1086,9 @@ class FourStrokeTask:
                 if cfg.shared_ik_sha256 and cfg.planner_replay_split == "train":
                     from .verified_strokes import apply_shared_ik
                     lifts, rejected = apply_shared_ik(cfg, raw, family, pairs, params, self.professor_count)
+                    if cfg.professor_timing and cfg.timing_ik_sha256:
+                        from .verified_strokes import apply_timing_ik
+                        apply_timing_ik(cfg, raw, pairs, params, lifts)
                     self.forehand_lift = torch.as_tensor(lifts, device=dev)
                     if len(rejected):
                         print(f"[V9 IK] excluding {len(rejected)} fixed draws from training", flush=True)
@@ -1724,7 +1741,7 @@ class FourStrokeTask:
         in_hold = startup | (k >= LAST_FRAME)
         ref = self.clip[f, frame].clone()
         use_v7 = getattr(self.cfg, "smooth_forehands", False)
-        if use_v7:
+        if use_v7 and not getattr(self.cfg, "professor_timing", False):
             from .mixed_six import use_smooth_forehand
             lead = torch.where(self.causal_active, self.first_forecast[self.causal_id], self.notice)
             ref = torch.where(use_smooth_forehand(lead, f)[:, None], ref, self.original_clip[f, frame])
@@ -1766,6 +1783,10 @@ class FourStrokeTask:
         if getattr(self, "mixed_six", False):
             adapter_t = torch.where(f == 1, .60, .50)
         a, b, da, db = _envelope(-torch.where(startup, tts, r), adapter_t)
+        if getattr(self.cfg, "professor_timing", False):
+            use = ((f == 2) | (f == 4)) & ~startup
+            a, b, da, db = (torch.where(use, value, old) for value, old in
+                             zip(self.forehand_weights[frame].unbind(1), (a, b, da, db)))
         row = self.row
         if getattr(self, "selector", None) is not None:
             pair = self.teacher_pairs[row, f]
