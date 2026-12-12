@@ -227,3 +227,9 @@ def _shape_joints(clips, hold, joints, start, join):
         c5 = 6*delta - 3*v + .5*a
         q[:join, pos] = hold[pos] + u**3 * (c3 + u*(c4 + u*c5))
         q[:join, vel] = u**2 * (3*c3 + u*(4*c4 + 5*u*c5)) / duration
+
+
+def short_ready_weight(remaining):
+    """C2 transition from ready to the original final 100 ms, on the 50 Hz clock."""
+    x = ((.36-remaining)/.26).clamp(0., 1.)
+    return x**3 * (10.-15.*x+6.*x*x), 30.*x.square()*(1.-x).square()/.26

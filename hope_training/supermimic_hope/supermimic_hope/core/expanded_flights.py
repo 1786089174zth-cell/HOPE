@@ -20,13 +20,13 @@ def file_sha(path):
 
 
 class ExpandedFlights:
-    def __init__(self, digest, selector_digest, zone=(), smooth_forehands=False):
+    def __init__(self, digest, selector_digest, zone=(), smooth_forehands=False, reachable=False):
         base = Path(os.environ.get("HOPE_EXPANDED_PLANNER_BANK", Path.home() / ".cache/hope/planner-flights"))
         path = base / "manifest.json"
         if file_sha(path) != digest:
             raise ValueError(f"Expanded flight manifest differs from the training recipe: {path}")
         meta = json.loads(path.read_text())
-        if meta.get("stages", {}).get("receiver") != ("smooth-v7" if smooth_forehands else None):
+        if meta.get("stages", {}).get("receiver") != ("reachable-v8" if reachable else "smooth-v7" if smooth_forehands else None):
             raise ValueError("Expanded flight receiver differs from the recipe")
         if meta.get("coherent_two_packet", False) != coherent_two_packet_enabled():
             raise ValueError("Expanded flight tables use different two-packet rules; rebuild with package_six_flights.py")

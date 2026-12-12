@@ -708,7 +708,7 @@ PlannerNode::PlannerNode(const rclcpp::NodeOptions& options)
       "base_source_age_at_receipt_ms,base_receive_gap_ms,base_source_gap_ms,"
       "base_received_total,base_invalid_total,base_max_receive_gap_ms,pose_age_limit_ms,"
       "target_turn_evaluations_total,base_receipt_stale_rejections_total,base_source_stale_rejections_total,"
-      "target_turn_reject_stale_pose,base_pose_age_exceeded_commands_total,session_home_epoch,plane_mode,plane_reference_x,plane_world_x,plane_selection_reason,hit_speed_scale,flight_time_requested_s,return_flight_time_s,return_spin_v1_mode,target_omega_x_rad_s,target_omega_y_rad_s,target_omega_z_rad_s,return_spin_observe_ms");
+      "target_turn_reject_stale_pose,base_pose_age_exceeded_commands_total,session_home_epoch,plane_mode,plane_reference_x,plane_world_x,plane_selection_reason,hit_speed_scale,flight_time_requested_s,return_flight_time_s,return_spin_v1_mode,target_omega_x_rad_s,target_omega_y_rad_s,target_omega_z_rad_s,return_spin_observe_ms,forecast_pair_stable");
   std::string flight_packet_audit_path = declare_parameter<std::string>(
       "flight_packet_audit_csv_path", "");
   if (flight_packet_audit_path.empty() && !debug_path.empty()) {
@@ -2103,6 +2103,9 @@ void PlannerNode::publish_solve(
           ? (audit.flight_packet.receipt_wall_unix_ns -
              audit.flight_packet.freeze_wall_unix_ns) * 1.0e-6
           : std::numeric_limits<double>::quiet_NaN();
+      const bool stable = published_forecast_.observe(
+          packet_valid, identity.flight_id, identity.revision_id, producer_wall_s,
+          strike_deadline_wall_s, command.position.y(), command.position.z()+policy_z_offset_);
       std::ostringstream row;
       row << std::setprecision(17)
           << session_id_ << ',' << latest_sample.sequence << ','
@@ -2264,7 +2267,7 @@ void PlannerNode::publish_solve(
           << ',' << hit_speed_scale << ',' << solve_flight_time_s_ << ',' << command.return_flight_time_s
           << ',' << solve_return_spin_mode_ << ',' << solve_effective_spin_.x()
           << ',' << solve_effective_spin_.y() << ',' << solve_effective_spin_.z()
-          << ',' << solve_spin_observe_ms_;
+          << ',' << solve_spin_observe_ms_ << ',' << (stable ? 1 : 0);
       audit_logger_->enqueue(row.str());
     }
   } catch (...) {

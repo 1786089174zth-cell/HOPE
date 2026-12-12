@@ -18,19 +18,34 @@ from supermimic_hope.core.mixed_six import ASSETS
 RECIPE = PKG / 'configs/ft48_coherent_fresh_s17.json'
 
 
-def main():
+def source_commit():
+    kit = PKG.parents[1] / "FT48_KIT.json"
+    if kit.is_file():
+        return json.loads(kit.read_text())["commit"]
+    return subprocess.check_output(["git", "-C", str(PKG), "rev-parse", "HEAD"], text=True).strip()
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bank', type=Path)
     parser.add_argument('output', type=Path, help='A new, unique run directory')
     parser.add_argument('--check-only', action='store_true', help='Verify inputs without starting training')
     parser.add_argument('--recipe', type=Path, default=RECIPE, help='Fresh recipe JSON (default: the coherent s17 run)')
-    args = parser.parse_args()
+    parser.add_argument("--smoke", action="store_true", help="Exercise updates and graph replay in eight iterations")
+    parser.add_argument("--large", action="store_true", help="v8 only. Use 6144 environments and the original batches")
+    args = parser.parse_args(argv)
     output = args.output.resolve()
     if output.exists():
         parser.error(f'Run directory already exists: {output}')
     bank = args.bank.resolve()
     recipe = args.recipe.resolve()
     cfg = from_dict(TrainCfg, json.loads(recipe.read_text()))
+    if args.large:
+        if not cfg.task.reachable:
+            parser.error("--large is only defined for the reachable recipe")
+        cfg.num_envs, cfg.learn.batch, cfg.learn.wm_batch = 6144, 1024, 2048
+    if args.smoke:
+        cfg.max_iterations, cfg.wm_only_iterations, cfg.log_interval, cfg.save_first = 8, 1, 1, False
     cfg.run_name, cfg.out = output.name, str(output)
     os.environ.update(HOPE_EXPERIMENT_TWO_PACKET='1', HOPE_COHERENT_TWO_PACKET='1',
                       HOPE_EXPANDED_PLANNER_BANK=str(bank))
@@ -41,17 +56,25 @@ def main():
     # Training itself validates every array via the task constructor. Preflight uses the same loader.
     if args.check_only:
         ExpandedFlights(cfg.task.expanded_planner_sha256, cfg.task.verified_selector_sha256,
-                        cfg.task.verified_backhand_zone, cfg.task.smooth_forehands)
+                        cfg.task.verified_backhand_zone, cfg.task.smooth_forehands, cfg.task.reachable)
     if cfg.task.verified_selector_sha256:
         selector = StrokeSelector(cfg.task.verified_selector_sha256, cfg.task.verified_backhand_zone)
+        if selector.reachable != cfg.task.reachable or (selector.reachable and (
+                not cfg.task.smooth_forehands or not cfg.task.refined_ik_sha256
+                or file_sha(ASSETS / 'reachable_short.npz') != cfg.task.short_ready_sha256
+                or file_sha(ASSETS / 'reachable_ik.npz') != cfg.task.refined_ik_sha256)):
+            raise ValueError('v8 receiver or IK checksum mismatch')
         if cfg.task.adaptive_teacher_sha256 and (
                 not selector.adaptive or file_sha(ASSETS / 'adaptive_teachers.npz') != cfg.task.adaptive_teacher_sha256):
             raise ValueError('Adaptive teacher checksum or selector mismatch')
     teacher = teacher_file('train')
     receipt = dict(start_iteration=0, resume=cfg.resume, seed=cfg.seed, environments=cfg.num_envs,
                    max_iterations=cfg.max_iterations, run_id=cfg.run_name,
-                   git_commit=subprocess.check_output(['git','-C',str(PKG),'rev-parse','HEAD'], text=True).strip(),
+                   git_commit=source_commit(), smoke=args.smoke, large=args.large,
+                   policy_batch=cfg.learn.batch, wm_batch=cfg.learn.wm_batch,
                    recipe=str(recipe), recipe_sha256=file_sha(recipe),
+                   short_ready_sha256=cfg.task.short_ready_sha256,
+                   reachable=cfg.task.reachable, refined_ik_sha256=cfg.task.refined_ik_sha256,
                    smooth_forehands=cfg.task.smooth_forehands,
                    selector_sha256=cfg.task.verified_selector_sha256,
                    adaptive_teacher_sha256=cfg.task.adaptive_teacher_sha256,
@@ -70,6 +93,15 @@ def main():
     (output / 'fresh_start.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps(receipt, indent=2), flush=True)
     trainer.train()
+    if args.smoke:
+        import torch
+        last = json.loads((output/"metrics.jsonl").read_text().splitlines()[-1])
+        if (trainer.iteration != 8 or not (output/"model_8.pt").is_file()
+                or any(last.get(k) is None for k in ("policy/grad_norm", "policy/value_loss", "wm/loss"))
+                or (cfg.capture and not (last["policy_cuda_graph"] and last["wm_cuda_graph"]))
+                or not all(torch.isfinite(p).all() for p in trainer.actor.parameters())):
+            raise RuntimeError("Failed update, save or graph replay check")
+        print("PASS: fresh actor and critic update, dynamics, graph replay and checkpoint")
 
 
 if __name__ == '__main__':

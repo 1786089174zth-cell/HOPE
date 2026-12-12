@@ -1,12 +1,25 @@
 #include "hope_planner_cpp/incoming_trajectory.hpp"
 #include "hope_planner_cpp/adaptive_flight_commit.hpp"
 #include "hope_planner_cpp/batch_physics_estimator.hpp"
+#include "hope_planner_cpp/forecast_stability.hpp"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <limits>
 
 namespace hope_planner_cpp {
 namespace {
+TEST(ForecastStability, RequiresConsecutiveConsistentPublicCommands) {
+  ForecastStability pair;
+  EXPECT_FALSE(pair.observe(true, 1, 1, .10, .8, -.4, 1.1));
+  EXPECT_TRUE(pair.observe(true, 1, 2, .12, .82, -.37, 1.1));
+  EXPECT_FALSE(pair.observe(true, 1, 4, .14, .82, -.37, 1.1));
+  EXPECT_FALSE(pair.observe(true, 1, 5, .16, .85, -.37, 1.1));
+  EXPECT_FALSE(pair.observe(true, 1, 6, .18, .85, -.37, 1.14));
+  EXPECT_FALSE(pair.observe(false, 1, 7, .20, .85, -.37, 1.14));
+  EXPECT_FALSE(pair.observe(true, 1, 8, .22, .85, -.37, 1.14));
+  EXPECT_FALSE(pair.observe(true, 2, 9, .24, .85, -.37, 1.14));
+}
+
 constexpr double kHz = 300.0;
 const double kBounce = (-3.0 + std::sqrt(9.0 + 2 * 9.81 * 0.78)) / 9.81;
 CommitPredictionConfig physics() {

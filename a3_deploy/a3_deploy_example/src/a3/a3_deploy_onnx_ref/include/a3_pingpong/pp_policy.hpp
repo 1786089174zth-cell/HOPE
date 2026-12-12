@@ -2567,7 +2567,8 @@ class PpPolicy {
       const bool adaptive = onnx_.adaptive_strokes();
       const bool smooth = onnx_.smooth_forehands();
       const double reserve = smooth ? .04 : 0.;
-      const bool early = adaptive && tg.time_to_strike > .60 + 1e-8;
+      const bool had_hand = causal_locked_;
+      const bool early = adaptive && !onnx_.reachable() && tg.time_to_strike > .60 + 1e-8;
       const bool urgent = adaptive && !smooth && tg.time_to_strike <= .30 + 1e-8;
       if (active && !causal_locked_ && (smooth || !early)) {
         const double y = planner_frozen_pos_w_.y()-station_session_origin_w_.y();
@@ -2583,7 +2584,8 @@ class PpPolicy {
       }
       if (active && onnx_.staged_six() && causal_locked_ && causal_style_code_ == 0) {
         const double y = planner_frozen_pos_w_.y() - station_session_origin_w_.y();
-        if (urgent || causal_immediate_ || causal_style_clear_count_ >= onnx_.style_clear_packets() ||
+        if (urgent || causal_immediate_ ||
+            ((!onnx_.reachable() || had_hand) && causal_style_clear_count_ >= onnx_.style_clear_packets()) ||
             tg.time_to_strike <= onnx_.style_switch_lead(y, causal_radius_, causal_pose_, causal_probes_) + reserve + 1e-8) {
           causal_style_code_ = causal_candidate_style_;
           std::fprintf(stderr, "[pp stroke lock] tick=%llu flight=%llu side=%d stroke=%d tts=%.3f y=%.3f radius=%.3f\n",
@@ -4383,7 +4385,7 @@ class PpPolicy {
       causal_style_code_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, candidate.flight_id,
-                    candidate.revision_id, candidate.producer_wall_s);
+                    candidate.revision_id, candidate.producer_wall_s, candidate.strike_time);
     }
     planner_frozen_command_seq_ = candidate.command_seq;
     planner_frozen_producer_epoch_ = candidate.producer_epoch;
@@ -5720,7 +5722,7 @@ class PpPolicy {
       causal_style_code_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, snap.cmd.flight_id,
-                    snap.cmd.revision_id, snap.cmd.producer_wall_s);
+                    snap.cmd.revision_id, snap.cmd.producer_wall_s, snap.cmd.strike_time, snap.invalid_after);
     }
     // A committed physical shot starts a fresh native tail. The previous shot's
     // HOME latch must not own this shot's pre-contact base target.
@@ -5800,7 +5802,7 @@ class PpPolicy {
   // is ignored), locked-side band membership, speed cap, and a tts floor mirroring training's
   // midswing_resample_tts_floor so the final approach is not perturbed.
   void CausalPacket_(double y, double lead, std::uint64_t flight,
-                     std::uint64_t revision, double generated) {
+                     std::uint64_t revision, double generated, double strike, bool invalid_after = false) {
     causal_radius_ = onnx_.causal_radius(lead);
     int side = y <= onnx_.causal_split() ? 1 : -1;
     bool clear = std::abs(y - onnx_.causal_split()) > causal_radius_;
@@ -5824,7 +5826,10 @@ class PpPolicy {
           causal_probes_[0] = stroke_vote_.update(center, causal_candidate_style_, lead, y, z,
               revision, generated, smooth,
               !crossing || StrokeVote::clears_band(center, y, z, .025, route),
-              !crossing || StrokeVote::clears_band(center, y, z, .05, route));
+              !crossing || StrokeVote::clears_band(center, y, z, .05, route),
+              onnx_.reachable(), strike, causal_pose_ > 0, invalid_after);
+          if (onnx_.reachable() && !stroke_vote_.coherent)
+            causal_clear_count_ = causal_style_clear_count_ = 0;
         }
         if (planner_stream_debug_ > 0)
           std::fprintf(stderr, "[pp v6] flight=%llu revision=%llu raw=%d held=%d votes=%d lead=%.4f y=%.4f z=%.4f\n",
@@ -5992,7 +5997,7 @@ class PpPolicy {
       swing_dir_.store(swing_dir_prev_);
       pending_swing_dir_.store(0);
       CausalPacket_(pos_w.y()-station_session_origin_w_.y(), public_tts + clock_shift, snap.cmd.flight_id,
-                    snap.cmd.revision_id, snap.cmd.producer_wall_s);
+                    snap.cmd.revision_id, snap.cmd.producer_wall_s, snap.cmd.strike_time, snap.invalid_after);
     }
     ++planner_stream_revisions_;
     if (planner_stream_debug_ > 0) {

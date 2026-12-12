@@ -60,6 +60,10 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     if smooth and (routes is None or routes.shape[-1] != 7 or not early_prepare):
         raise ValueError("v7 needs spatial probes and a preparation timeline")
     adaptive = routes is not None and routes.shape[-1] in (5, 7)
+    reachable = cfg.get("reachable", False)
+    if reachable and not smooth:
+        raise ValueError("v8 needs spatial votes")
+    reliable, prior_deadline = False, None
     arm_start = None
     vote, votes, last_revision, last_source = -1, 0, -1, -1.
     style_count, candidate = 0, -1
@@ -140,7 +144,16 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] else event[4]
                 if adaptive and not packet[10]:
                     revision = end if revision_ids is None else int(revision_ids[end - 1])
-                    if candidate < 0 and stamp - now <= .30 + 1e-8:
+                    # A confidence pair must describe the same physical interception.
+                    if reachable:
+                        reliable = (prior_deadline is not None and revision == last_revision + 1
+                                    and 0 < event[0] - last_source <= .060 + 1e-9
+                                    and np.hypot(y-packet[1], z-packet[2]) <= .030 + 1e-12
+                                    and abs(event[4]-prior_deadline) <= .020 + 1e-9)
+                        prior_deadline = event[4]
+                        if invalid_after is not None and invalid_after[end-1]:
+                            prior_deadline, reliable = None, False
+                    if (candidate < 0 or (reachable and candidate != style)) and stamp - now <= .30 + 1e-8:
                         # Late first sighting: avoid a step or a full right load in the central reach.
                         if style == 3 and -.475 <= y <= .10:
                             style = 1
@@ -148,7 +161,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                             style = 0
                     repeated = (style == vote and revision == last_revision + 1
                                 and 0 < event[0] - last_source <= .060 + 1e-9)
-                    votes = votes + 1 if repeated else 1
+                    votes = votes + 1 if repeated and (not reachable or reliable) else 1
                     vote, last_revision, last_source = style, revision, event[0]
                     if invalid_after is not None and invalid_after[end - 1]:
                         votes = 0
@@ -158,6 +171,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                         if smooth:
                             # Count only the elapsed public preparation, never time before first sight.
                             deep = arm_start is not None and event[0] - arm_start >= .10 - 1e-9
+                            if reachable and pose:
+                                deep = True
                             crossing = style % 2 != candidate % 2
                             if crossing and not routes[end-1, 0, 5 + int(deep)]:
                                 votes = 0
@@ -165,7 +180,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                         if votes < needed:
                             style = candidate
                     if smooth and (candidate < 0 or style != candidate):
-                        arm_start = event[0] + max(0., stamp - now - .60)
+                        arm_start = event[0] if reachable else event[0] + max(0., stamp - now - .60)
                     side = 1 if style % 2 == 0 else -1
                 packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, stamp]
                 radius_bin = np.searchsorted(cfg["lead_upper_s"], stamp - now)
@@ -177,6 +192,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                     clear = np.all(probes % 2 == style % 2)
                     if adaptive and probes[0] != style:
                         probes = np.concatenate(([style], probes[1:]))
+                if reachable and not reliable:
+                    confident = style_count = 0
                 confident = ((confident if side == last_side else 0) + 1) if clear else 0
                 last_side = side
                 if two_stage:
@@ -189,7 +206,11 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                     candidate = style
                     if early_prepare:
                         packet[11] = style + 1
+                        if reachable:
+                            # Before commitment expose only the hand, never a provisional style.
+                            packet[11] = 1 + style % 2 if reliable or packet[8] else 0
         cursor = end
+        had_hand = bool(packet[8])
         if packet[9] and not packet[8]:
             y = packet[1]
             family = (2 if y < cfg["step_fh_y"] else 0) if last_side > 0 else (3 if y > cfg["step_bh_y"] else 1)
@@ -204,6 +225,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             if (smooth or not adaptive or packet[6] - now <= .60 + 1e-8) and (
                     immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8):
                 packet[8] = last_side
+                if reachable:
+                    packet[11] = 1 + candidate % 2
                 if six and not two_stage:
                     packet[10] = style + 1
         if two_stage and packet[8] and not packet[10]:
@@ -214,7 +237,9 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             deadline = max(cfg["style_switch_lead_s"][pose][f] for f in possible)
             if adaptive:
                 deadline = deadline + .04 if smooth else max(deadline, .30)
-            if immediate or style_count >= cfg["style_clear_packets"] or packet[6] - now <= deadline + 1e-8:
+            # Allow a tick for hand-only preparation unless already at the style deadline.
+            if (immediate or ((not reachable or had_hand) and style_count >= cfg["style_clear_packets"])
+                    or packet[6] - now <= deadline + 1e-8):
                 packet[10] = candidate + 1
         out[tick] = packet
     return out
@@ -234,6 +259,7 @@ class CausalBank:
         mixed = mixed_offset is not None
         cfg = json.loads(contract_file(mixed_six.ASSETS if mixed else DATA, revised).read_text())
         cfg["smooth_forehands"] = smooth_forehands
+        cfg["reachable"] = getattr(selector, "reachable", False)
         pose_count = len(cfg.get("pose_lock_lead_s", [None]))
         pose_tables = [[] for _ in range(pose_count)]
         pose_locks = [[] for _ in range(pose_count)]
@@ -272,7 +298,8 @@ class CausalBank:
                 reversed_side = len(sides) > 0 and np.any(sides != sides[0])
                 # Keep the original wire-boundary sampling criterion, independent of the learned route.
                 if routes is not None:
-                    sides = np.where(seq[public, 11].astype(int) % 2 == 1, 1, -1)
+                    shown = seq[public, 11]
+                    sides = np.where(shown[shown > 0].astype(int) % 2 == 1, 1, -1)
                 if archive == "train_boundary" and not reversed_side:
                     continue
                 if archive == name:

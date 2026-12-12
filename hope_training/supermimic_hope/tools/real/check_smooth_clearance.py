@@ -32,6 +32,19 @@ def check(recipe, native, out, threads):
         print(f+1, len(rows), "limit failures", bad_limits, "clearance failures", bad_gap, flush=True)
     np.savetxt(out/"failed.csv", np.asarray(failures, dtype=np.int64).reshape(-1, 4),
                delimiter=",", fmt="%d", header="raw,stroke,limits,clearance")
+    if task.cfg.reachable and not failures:
+        # Refined 3 and 5 pairs may also be used outside the smooth notice windows.
+        with np.load(verify.six.ASSETS/"reachable_ik.npz") as data:
+            changed = data["family"], data["params"]
+        del clock, task
+        original = verify.Clocks(recipe, native, threads, cpu=True, original_path=True)
+        for f in (2, 4):
+            params = changed[1][changed[0] == f]
+            ok = original.check_limits(f, params) & original.native.clear(
+                original.whole_grids[f], params).astype(bool)
+            if not ok.all():
+                raise ValueError("Original notice window failed clearance or joint limits")
+            print(f+1, len(params), "original path passed", flush=True)
     if failures:
         raise ValueError("Unverified forehand references")
 

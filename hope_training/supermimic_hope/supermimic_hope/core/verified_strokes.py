@@ -17,6 +17,7 @@ DIGESTS = {
 TREE = mixed_six.ASSETS / "verified_stroke_tree.npz"
 
 
+REACHABLE_TREE = mixed_six.ASSETS / "reachable_stroke_tree.npz"
 ADAPTIVE_TREE = mixed_six.ASSETS / "adaptive_stroke_tree.npz"
 
 
@@ -106,6 +107,9 @@ class StrokeSelector:
     def __init__(self, expected_digest, zone=()):
         self.adaptive = mixed_six.sha(TREE) != expected_digest
         source = ADAPTIVE_TREE if self.adaptive else TREE
+        self.reachable = self.adaptive and mixed_six.sha(source) != expected_digest
+        if self.reachable:
+            source = REACHABLE_TREE
         if self.adaptive and zone:
             raise ValueError("v6 zones cannot be stacked with v5")
         if not source.exists() or mixed_six.sha(source) != expected_digest:
@@ -128,7 +132,7 @@ class StrokeSelector:
         if x.ndim != 2 or x.shape[1] != 5 or not np.isfinite(x).all():
             raise ValueError("Expected finite public y, z and three target velocity components")
         family = self._tree(x)
-        if self.adaptive and zone:
+        if self.adaptive and not self.reachable and zone:
             high, low = preferred_zones(x)
             family[high & (family % 2 == 0)] = 1
             family[low & (family % 2 == 1)] = 0
@@ -184,3 +188,33 @@ class StrokeSelector:
             probes.extend(margins)
             result[valid, j] = np.column_stack(probes)
         return result
+
+
+def apply_refinement(cfg, raw, family, pairs, params):
+    path = mixed_six.ASSETS / "reachable_ik.npz"
+    if not cfg.reachable or mixed_six.sha(path) != cfg.refined_ik_sha256:
+        raise ValueError("Invalid v8 IK asset")
+    with np.load(path, allow_pickle=False) as data:
+        rows, stroke, new = data["raw"], data["family"], data["params"]
+        idx = np.searchsorted(raw, rows)
+        if (str(data["selector"]) != cfg.verified_selector_sha256
+                or len(np.unique(rows)) != len(rows) or np.any(idx >= len(raw))
+                or not np.array_equal(raw[idx], rows) or not np.array_equal(family[idx], stroke)
+                or not pairs[idx, stroke].all() or new.shape != (len(idx), 17) or not np.isfinite(new).all()):
+            raise ValueError("Refinement must replace existing certified pairs only")
+        params[pairs[idx, stroke]] = new
+
+
+def short_ready_pairs(cfg, raw, family, pairs, limit, lead):
+    path = mixed_six.ASSETS / "reachable_short.npz"
+    if not cfg.reachable or mixed_six.sha(path) != cfg.short_ready_sha256:
+        raise ValueError("Invalid short ready asset")
+    with np.load(path, allow_pickle=False) as data:
+        rows, stroke, ticks = data["keys"].T
+        idx = np.searchsorted(raw, rows)
+        if (str(data["ik"]) != cfg.refined_ik_sha256 or not (ticks == 8).all()
+                or np.any(idx >= limit) or not np.array_equal(raw[idx], rows)
+                or not np.array_equal(family[idx], stroke) or set(stroke) != {0, 1}
+                or not pairs[idx, stroke].all() or (lead[idx] < .16-1e-6).any()):
+            raise ValueError("Expected certified fixed forehand/backhand rows at 160 ms")
+    return [idx[stroke == f] for f in range(2)]

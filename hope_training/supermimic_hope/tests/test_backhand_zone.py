@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
   s.load(nodes);
   if (argc > 3 && argv[3][0] == 'v') s.set_adaptive(true);
   else if (argc > 3) s.load_backhand_zone(std::vector<double>(zone, zone + 3));
+  if (argc > 3 && argv[3][0] == 'v' && argv[3][1] == '8') s.set_reachable(true);
   std::FILE* out = std::fopen(argv[2], "wb");
   for (long i = 0; i < m; ++i) {
     const int c = s.code(x[5*i], x[5*i+1], x[5*i+2], x[5*i+3], x[5*i+4]);
@@ -126,12 +127,14 @@ int main(int argc, char** argv) {
 
 
 @pytest.mark.skipif(shutil.which("g++") is None, reason="needs a C++ compiler")
-@pytest.mark.parametrize("zoned", [False, True, "v6"])
+@pytest.mark.parametrize("zoned", [False, True, "v6", "v8"])
 def test_runner_selector_matches_training(tmp_path, zoned):
     plain, zone_selector = selectors()
     selector = zone_selector if zoned else plain
     if zoned == "v6":
         selector = verified_strokes.StrokeSelector(mixed_six.sha(verified_strokes.ADAPTIVE_TREE))
+    if zoned == "v8":
+        selector = verified_strokes.StrokeSelector(mixed_six.sha(verified_strokes.REACHABLE_TREE))
     # The Runner receives the values that the ONNX metadata strings carry.
     nodes = np.array(selector.metadata_nodes().split(","), dtype=np.float64)
     zone = np.array(zone_selector.metadata_zone().split(","), dtype=np.float64)
@@ -144,7 +147,7 @@ def test_runner_selector_matches_training(tmp_path, zoned):
         zone.tofile(f)
         nodes.tofile(f)
         x.astype(np.float64).tofile(f)
-    subprocess.run([str(binary), str(data), str(result)] + (["v6" if zoned == "v6" else "zone"] if zoned else []), check=True)
+    subprocess.run([str(binary), str(data), str(result)] + ([zoned if isinstance(zoned, str) else "zone"] if zoned else []), check=True)
     np.testing.assert_array_equal(np.fromfile(result, np.int32), selector.predict(x) + 1)
 
 
@@ -266,3 +269,27 @@ int main() {
 """)
     subprocess.run(["g++", "-std=c++17", f"-I{HEADER}", str(source), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
+
+
+def test_reachable_votes_separate_public_hand_and_style_and_break_on_deadline_jump():
+    cfg = json.loads((mixed_six.ASSETS / "contract_v2.json").read_text())
+    cfg.update(smooth_forehands=True, reachable=True)
+    events = np.zeros((6, 17))
+    events[:, 0] = np.arange(6)*.02
+    events[:, 4] = [.95, .98, .98, .98, .98, .98]
+    events[:, 6] = cfg["home_y"]-.41
+    events[:, 7] = .27
+    events[:, 14] = 1.7
+    routes = np.full((6, len(cfg["radius_m"]), 7), 4)
+    seq = timeline(events, cfg, ticks=9, early_prepare=True, routes=routes)
+    assert not seq[:4, 8].any()
+    assert seq[4, 8] == 1 and seq[4, 11] == 1 and seq[4, 10] == 0
+    assert seq[5, 10] == 5
+    assert (seq[5:, 10] == 5).all()
+
+
+def test_reachable_learns_both_hands_inside_old_override():
+    x = public_commands()
+    selector = verified_strokes.StrokeSelector(mixed_six.sha(verified_strokes.REACHABLE_TREE))
+    _, low = verified_strokes.preferred_zones(x)
+    assert set(selector.predict(x[low]) % 2) == {0, 1}

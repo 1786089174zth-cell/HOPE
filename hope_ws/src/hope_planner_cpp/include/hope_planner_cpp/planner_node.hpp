@@ -5,6 +5,7 @@
 #include "hope_planner_cpp/ball_y_filter.hpp"
 #include "hope_planner_cpp/batch_physics_estimator.hpp"
 #include "hope_planner_cpp/flight_packet.hpp"
+#include "hope_planner_cpp/forecast_stability.hpp"
 #include "hope_planner_cpp/incoming_trajectory.hpp"
 #include "hope_planner_cpp/post_net_one_shot.hpp"
 #include "hope_planner_cpp/question_bank_fixture.hpp"
@@ -172,6 +173,7 @@ class PlannerNode final : public rclcpp::Node {
   std::deque<CalibrationSample> calibration_samples_;
 
   Schema2Packer schema2_packer_;
+  ForecastStability published_forecast_;
   // The trajectory epoch of the last valid wire command: packets of the same epoch (a streaming
   // packetizer) are revisions of one flight, a new epoch is a new physical flight.
   std::uint64_t last_wire_epoch_ = 0;

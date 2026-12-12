@@ -42,6 +42,7 @@ class VerifiedStrokeSelector {
   }
 
   void set_adaptive(bool active) { adaptive_ = active; }
+  void set_reachable(bool active) { reachable_ = active; }
   bool adaptive() const { return adaptive_; }
   bool enabled() const { return !nodes_.empty(); }
   bool backhand_zone() const { return zone_; }
@@ -50,7 +51,7 @@ class VerifiedStrokeSelector {
     std::array<float, 5> x = {static_cast<float>(y), static_cast<float>(z),
         static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vz)};
     int family = leaf(x);
-    if (adaptive_) {
+    if (adaptive_ && !reachable_) {
       if (x[0] >= -.475f && x[0] < -.075f && x[1] >= 1.15f && family % 2 == 0) return 2;
       if (x[0] >= -.575f && x[0] < -.375f && x[1] < 1.15f && family % 2 == 1) return 1;
     }
@@ -74,7 +75,7 @@ class VerifiedStrokeSelector {
 
   struct Node { int feature; double cut; int right; };
   std::vector<Node> nodes_;
-  bool adaptive_ = false;
+  bool adaptive_ = false, reachable_ = false;
   bool zone_ = false;
   float zone_lo_ = 0.f, zone_hi_ = 0.f, zone_z_ = 0.f, zone_mirror_ = 0.f;
 };
@@ -83,6 +84,8 @@ class VerifiedStrokeSelector {
 // Filter only the provisional stroke. Position, speed and time still follow fresh packets.
 struct StrokeVote {
   int raw = 0, count = 0;
+  double deadline = 0.;
+  bool coherent = false, previous_valid = false;
   unsigned long long revision = 0;
   double source = 0., y = 0., z = 0., arm_start = 0.;
 
@@ -95,24 +98,31 @@ struct StrokeVote {
 
   int update(int next, int current, double lead, double lateral, double height,
              unsigned long long rev, double stamp, bool smooth = false,
-             bool clears_narrow = true, bool clears_wide = true) {
-    if (!current && lead <= .30 + 1e-8) {
+             bool clears_narrow = true, bool clears_wide = true, bool reachable = false,
+             double strike = 0., bool loaded = false, bool invalid_after = false) {
+    coherent = previous_valid && !invalid_after && rev == revision+1 && stamp > source &&
+               stamp-source <= .060+1e-9 && std::hypot(lateral-y, height-z) <= .030+1e-12 &&
+               std::abs(strike-deadline) <= .020+1e-9;
+    previous_valid = !invalid_after;
+    deadline = strike;
+    if ((!current || (reachable && current != next)) && lead <= .30 + 1e-8) {
       if (next == 4 && lateral >= -.475 && lateral <= .10) next = 2;
       if (next == 5 && lateral >= -.575 && lateral <= -.275) next = 1;
     }
     const bool repeat = next == raw && rev == revision + 1 &&
                         stamp > source && stamp - source <= .060 + 1e-9;
-    count = repeat ? count + 1 : 1;
+    count = repeat && (!reachable || coherent) ? count + 1 : 1;
+    if (reachable && invalid_after) count = 0;
     const bool near = std::hypot(lateral-y, height-z) < .05;
     raw = next;
     revision = rev;
     source = stamp;
     y = lateral;
     z = height;
-    const bool deep = smooth && current && stamp-arm_start >= .10-1e-9;
+    const bool deep = smooth && current && ((reachable && loaded) || stamp-arm_start >= .10-1e-9);
     if (smooth && current && current%2 != next%2 && !(deep ? clears_wide : clears_narrow)) count = 0;
     if (current && current != next && count < (near ? 3 : 2) + int(deep)) return current;
-    if (smooth && next != current) arm_start = stamp + (lead > .60 ? lead-.60 : 0.);
+    if (smooth && next != current) arm_start = stamp + (!reachable && lead > .60 ? lead-.60 : 0.);
     return next;
   }
 };

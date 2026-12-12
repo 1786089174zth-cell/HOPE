@@ -91,7 +91,9 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    smooth_forehands_ = architecture == "dual_body_mlp_causal_six_v7";
+    reachable_ = architecture == "dual_body_mlp_causal_six_v8";
+    stroke_selector_.set_reachable(reachable_);
+    smooth_forehands_ = reachable_ || architecture == "dual_body_mlp_causal_six_v7";
     stroke_selector_.set_adaptive(smooth_forehands_ || architecture == "dual_body_mlp_causal_six_v6");
     if (adaptive_strokes() || architecture == "dual_body_mlp_causal_six_v4" || architecture == "dual_body_mlp_causal_six_v5")
       stroke_selector_.load(ToVec(LookupMeta(md, alloc, "verified_stroke_nodes")));
@@ -3507,6 +3509,7 @@ class PpOnnxPolicy {
   double causal_split() const { return causal_bounds_[1]; }
   int causal_clear_packets() const { return causal_clear_; }
   bool mixed_six() const { return mixed_six_; }
+  bool reachable() const { return reachable_; }
   bool smooth_forehands() const { return smooth_forehands_; }
   bool adaptive_strokes() const { return stroke_selector_.adaptive(); }
   bool verified_strokes() const { return stroke_selector_.enabled(); }
@@ -3518,6 +3521,7 @@ class PpOnnxPolicy {
   int stroke_observation(bool active, bool hand_locked, int side, int committed, int candidate) const {
     if (!active) return 0;
     if (committed) return committed;
+    if (reachable_) return hand_locked ? (side > 0 ? -7 : -8) : 0;
     if (early_prepare_) return -(candidate + (hand_locked ? 6 : 0));
     if (staged_six_ && hand_locked) return side > 0 ? -1 : -2;
     return 0;
@@ -3956,7 +3960,7 @@ class PpOnnxPolicy {
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
   VerifiedStrokeSelector stroke_selector_;
-  bool smooth_forehands_ = false;
+  bool smooth_forehands_ = false, reachable_ = false;
   bool mixed_six_ = false, staged_six_ = false, early_prepare_ = false;
   Eigen::VectorXd style_switch_leads_;
   int style_clear_ = 0;

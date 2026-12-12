@@ -14,7 +14,7 @@ from supermimic_hope.core import mixed_six as six
 from supermimic_hope.core.causal_stream import (
     FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled, replay_revision_info, timeline,
 )
-from supermimic_hope.core.verified_strokes import StrokeSelector, TREE, ADAPTIVE_TREE, backhand_zone
+from supermimic_hope.core.verified_strokes import StrokeSelector, TREE, ADAPTIVE_TREE, REACHABLE_TREE, backhand_zone
 from supermimic_hope.core.task import STRIKE_FRAME
 from supermimic_hope.core.expanded_flights import file_sha as sha
 from expand_six_flights import save_shard
@@ -63,7 +63,8 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
         public = np.flatnonzero(seq[:, 9])
         sides = seq[public, 1] <= cfg["split_y"]
         reverse.append(np.any(sides != sides[0]))
-        first_side.append(1 if int(seq[public[0], 11]) % 2 == 1 else -1)
+        visible = np.flatnonzero(seq[:, 11])
+        first_side.append(1 if int(seq[visible[0], 11]) % 2 == 1 else -1)
         notice.append(truth[i, 0] - public[0]*DT)
         locks.append([truth[i, 0] - np.flatnonzero(s[:, 8])[0]*DT for s in seqs])
         latest.append(codes - 1)
@@ -194,7 +195,10 @@ def main():
     parser.add_argument("--workers", type=int, default=1, help="Parallel repacking of a complete IK run")
     parser.add_argument("--adaptive", action="store_true", help="v6 short-notice and dual-zone receiver")
     parser.add_argument("--smooth-forehands", action="store_true", help="v7 spatial and preparation hysteresis")
+    parser.add_argument("--reachable", action="store_true", help="v8 learned support and causal confidence")
     args=parser.parse_args()
+    if args.reachable:
+        args.smooth_forehands = True
     if args.smooth_forehands:
         args.adaptive = True
     if args.adaptive and not coherent_two_packet_enabled():
@@ -207,6 +211,7 @@ def main():
     manifest=json.loads((runs/"flights/manifest.json").read_text())
     cfg=json.loads((six.ASSETS/"contract_v2.json").read_text())
     cfg["smooth_forehands"] = args.smooth_forehands
+    cfg["reachable"] = args.reachable
     old_stream=[]
     with np.load(six.FT48) as z:
         offset=len(z["qualified"])
@@ -214,11 +219,11 @@ def main():
         with six.flight_archive(group) as z:
             old_stream.extend(z["rows"][z["match"]]+offset)
     old_stream=np.unique(old_stream)
-    sel_sha=sha(ADAPTIVE_TREE if args.adaptive else TREE)
+    sel_sha=sha(REACHABLE_TREE if args.reachable else ADAPTIVE_TREE if args.adaptive else TREE)
     selector=StrokeSelector(sel_sha, zone)
     stages={k:sha(runs/k/"manifest.json") for k in ("flights","ik")}
     if args.smooth_forehands:
-        stages["receiver"] = "smooth-v7"
+        stages["receiver"] = "reachable-v8" if args.reachable else "smooth-v7"
     context=dict(**stages,pack=sha(Path(__file__)),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
                  timeline=sha(Path(timeline.__code__.co_filename)))
     stamp=output/"context.json"

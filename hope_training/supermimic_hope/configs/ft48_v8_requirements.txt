@@ -1,0 +1,6 @@
+# Install CUDA-enabled PyTorch separately. Tested with Python 3.11 and torch 2.7.0+cu128.
+numpy==1.26.4
+mujoco==3.5.0
+mujoco-warp==3.5.0.2
+warp-lang==1.12.0
+glfw==2.11.0

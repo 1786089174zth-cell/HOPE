@@ -194,7 +194,7 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                     updated["verified_stroke_nodes"] = selector.metadata_nodes()
                     if selector.adaptive:
                         updated["supermimic_actor_architecture"] = (
-                            "dual_body_mlp_causal_six_v7" if config["task"].get("smooth_forehands")
+                            "dual_body_mlp_causal_six_v8" if selector.reachable else "dual_body_mlp_causal_six_v7" if config["task"].get("smooth_forehands")
                             else "dual_body_mlp_causal_six_v6")
                     elif selector.zone:
                         # A new name: Runners that predate the zone reject the model instead of using the plain tree.

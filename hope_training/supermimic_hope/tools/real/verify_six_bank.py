@@ -125,7 +125,7 @@ def compile_native(path):
     return importlib.import_module("six_ik_native")
 
 class Clocks:
-    def __init__(self, config, native, threads, *, cpu=False):
+    def __init__(self, config, native, threads, *, cpu=False, original_path=False):
         cfg = from_dict(TrainCfg, json.loads(config.read_text()))
         if not (cfg.task.mixed_six_revised and cfg.task.mixed_six_early_prepare and cfg.task.retime_probability==0):
             raise ValueError("The verifier needs the six-stroke v3 reference clock")
@@ -146,7 +146,7 @@ class Clocks:
         task.reset(ids)
         task.family[:] = ids
         if cfg.task.smooth_forehands:
-            task.notice.fill_(.50)  # verify the new path for both 3 and 5
+            task.notice.fill_(.90 if original_path else .50)  # both paths of strokes 3 and 5
         task.row[:] = ids
         task.has_teacher[ids] = False
         if task.selector is not None:
