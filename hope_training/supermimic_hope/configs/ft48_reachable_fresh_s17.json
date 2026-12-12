@@ -445,7 +445,7 @@
     "face_decay_steps": 30000,
     "adaptive_teacher_sha256": "ad070f0f06543e02f7bc950641921e979e80cda12c1243bd1a83100361a7317b",
     "compact_notice_s": 0.0,
-    "waist_overspeed": -1.25,
+    "waist_overspeed": 0.0,
     "smooth_forehands": true,
     "reachable": true,
     "refined_ik_sha256": "82725682606b0fcf60862fd214d4b76c69768c48527c933a23c9b66ad954adc6",
