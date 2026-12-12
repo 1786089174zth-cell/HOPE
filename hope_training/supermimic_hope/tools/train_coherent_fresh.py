@@ -22,27 +22,32 @@ def main():
     parser.add_argument('bank', type=Path)
     parser.add_argument('output', type=Path, help='A new, unique run directory')
     parser.add_argument('--check-only', action='store_true', help='Verify inputs without starting training')
+    parser.add_argument('--recipe', type=Path, default=RECIPE, help='Fresh recipe JSON (default: the coherent s17 run)')
     args = parser.parse_args()
     output = args.output.resolve()
     if output.exists():
         parser.error(f'Run directory already exists: {output}')
     bank = args.bank.resolve()
-    cfg = from_dict(TrainCfg, json.loads(RECIPE.read_text()))
+    recipe = args.recipe.resolve()
+    cfg = from_dict(TrainCfg, json.loads(recipe.read_text()))
     cfg.run_name, cfg.out = output.name, str(output)
     os.environ.update(HOPE_EXPERIMENT_TWO_PACKET='1', HOPE_COHERENT_TWO_PACKET='1',
                       HOPE_EXPANDED_PLANNER_BANK=str(bank))
     if cfg.resume is not None or cfg.task.planner_replay_split != 'train':
         raise ValueError('Expected a fresh six-stroke training recipe')
     if file_sha(bank / 'manifest.json') != cfg.task.expanded_planner_sha256:
-        raise ValueError('Point the launcher at the coherent seed-17 bank that ships with this recipe')
+        raise ValueError('Point the launcher at the seed-17 bank that ships with this recipe')
     # Training itself validates every array via the task constructor. Preflight uses the same loader.
     if args.check_only:
-        ExpandedFlights(cfg.task.expanded_planner_sha256, cfg.task.verified_selector_sha256)
+        ExpandedFlights(cfg.task.expanded_planner_sha256, cfg.task.verified_selector_sha256,
+                        cfg.task.verified_backhand_zone)
     teacher = teacher_file('train')
     receipt = dict(start_iteration=0, resume=cfg.resume, seed=cfg.seed, environments=cfg.num_envs,
                    max_iterations=cfg.max_iterations, run_id=cfg.run_name,
                    git_commit=subprocess.check_output(['git','-C',str(PKG),'rev-parse','HEAD'], text=True).strip(),
-                   recipe=str(RECIPE), manifest_sha256=cfg.task.expanded_planner_sha256,
+                   recipe=str(recipe), recipe_sha256=file_sha(recipe),
+                   backhand_zone=list(cfg.task.verified_backhand_zone),
+                   manifest_sha256=cfg.task.expanded_planner_sha256,
                    training_teacher=str(teacher), waist=cfg.task.stroke_waist_imitation,
                    ft48_angle_and_action=cfg.task.ft48_angle_and_action,
                    receiver={k:os.environ[k] for k in ('HOPE_EXPERIMENT_TWO_PACKET','HOPE_COHERENT_TWO_PACKET')})

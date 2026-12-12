@@ -20,7 +20,7 @@ def file_sha(path):
 
 
 class ExpandedFlights:
-    def __init__(self, digest, selector_digest):
+    def __init__(self, digest, selector_digest, zone=()):
         base = Path(os.environ.get("HOPE_EXPANDED_PLANNER_BANK", Path.home() / ".cache/hope/planner-flights"))
         path = base / "manifest.json"
         if file_sha(path) != digest:
@@ -35,6 +35,9 @@ class ExpandedFlights:
                 or meta["clock"] != mixed_six.sha(mixed_six.ASSETS / "contract_v3.json")
                 or meta["motion"] != mixed_six.sha(mixed_six.ASSETS / "manifest.json")):
             raise ValueError("Expanded flights use a different motion, selector or timing contract")
+        if [float(v) for v in meta.get("backhand_zone", [])] != [float(v) for v in zone]:
+            raise ValueError("Expanded flights were packed with a different forced-backhand zone; "
+                             "rebuild with package_six_flights.py --backhand-zone")
         fields = ("row", "parent", "pos", "cmd", "incoming", "arrival", "parameters", "codes", "tables",
                   "start", "notice", "locks", "contact_offset", "first_side", "revision")
         self.data = {}

@@ -453,6 +453,9 @@ class TaskCfg:
     # A pinned per-question index restricts the training split to rows with any verified stroke.
     mixed_six_ik_sha256: str = ""
     verified_selector_sha256: str = ""  # v4; empty keeps historical checkpoint behavior
+    # (y_lo, y_hi, z_min) in public HOME y / world z: the selector's forehands there become backhands.
+    # Shipped to the Runner with the tree. Empty keeps the plain tree.
+    verified_backhand_zone: tuple[float, ...] = ()
     expanded_planner_sha256: str = ""  # train-only, hash of the external verified flight manifest
     ball_proximity: float = 6.0
     stroke_imitation: float = 3.0
@@ -949,6 +952,8 @@ class FourStrokeTask:
             raise ValueError("Expanded flights require the verified selector and full delayed Planner stream")
         if cfg.verified_selector_sha256 and not (self.early_prepare and cfg.mixed_six_ik_sha256 and cfg.causal_stream_probability):
             raise ValueError("Verified selection requires the v3 mixed-six clock and eligibility index")
+        if cfg.verified_backhand_zone and not cfg.verified_selector_sha256:
+            raise ValueError("verified_backhand_zone changes the verified stroke selector; set verified_selector_sha256")
         self.heldout_ik_verified = None
         if self.mixed_six:
             bank, adapter, raw, teacher, self.professor_count, self.mixed_offset = mixed_six.load_bank(
@@ -966,20 +971,33 @@ class FourStrokeTask:
             if cfg.verified_selector_sha256:
                 from .verified_strokes import StrokeSelector, teacher_arrays
 
-                self.selector = StrokeSelector(cfg.verified_selector_sha256)
-                family = self.selector.predict(np.column_stack((pos[:, 1:], bank["target_velocity"]))).astype(np.int64)
+                self.selector = StrokeSelector(cfg.verified_selector_sha256, cfg.verified_backhand_zone)
+                features = np.column_stack((pos[:, 1:], bank["target_velocity"]))
+                family = self.selector.predict(features).astype(np.int64)
+                # Rows whose forced backhand has no certified teacher leave the training pool.
+                rerouted = family != self.selector.predict(features, zone=False)
                 pairs, params = teacher_arrays(cfg.planner_replay_split, raw, verified)
                 if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train":
                     from .expanded_flights import ExpandedFlights
-                    expansion = ExpandedFlights(cfg.expanded_planner_sha256, cfg.verified_selector_sha256)
+                    expansion = ExpandedFlights(cfg.expanded_planner_sha256, cfg.verified_selector_sha256,
+                                                cfg.verified_backhand_zone)
+                    added = len(expansion.data["row"])
+                    order = np.argsort(np.concatenate((raw, expansion.data["row"])))
                     bank, raw, family, pairs, params, train_eligible = expansion.merge_questions(
                         bank, raw, family, pairs, params, train_eligible)
+                    rerouted = np.concatenate((rerouted, np.zeros(added, bool)))[order]
                     keep = np.arange(len(raw))
                     pos, lead = bank["target_position_offset"], bank["time_to_strike"]
                 chosen = pairs[keep, family]
                 teacher = chosen != 0
-                if train_eligible is not None and not np.array_equal(teacher, train_eligible):
-                    raise ValueError("Public fixed-command selection lost a certified training teacher")
+                if train_eligible is not None:
+                    lost = train_eligible & ~teacher
+                    if np.any(lost & ~rerouted) or np.any(teacher & ~train_eligible):
+                        raise ValueError("Public fixed-command selection lost a certified training teacher")
+                    if lost.any():
+                        print(f"[backhand zone] {int(lost.sum())} of {int(rerouted.sum())} rerouted training "
+                              "questions have no certified backhand teacher and leave the pool", flush=True)
+                        train_eligible = train_eligible & teacher
                 self.teacher_pairs = torch.as_tensor(pairs, device=dev)
                 self.teacher_params = torch.as_tensor(params, device=dev)
                 adapter.update(waist=params[chosen, :3], delta_q=params[chosen, 3:10], delta_dq=params[chosen, 10:])

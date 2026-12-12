@@ -11,6 +11,7 @@ Per flight, up to the strike tick, through the training timeline() (early prepar
 """
 import csv
 import json
+import os
 import sys
 import types
 
@@ -25,7 +26,9 @@ from supermimic_hope.core.causal_stream import replay_revision_info, timeline  #
 from supermimic_hope.core.verified_strokes import StrokeSelector, TREE  # noqa: E402
 
 cfg = json.loads((six.ASSETS / "contract_v2.json").read_text())
-selector = StrokeSelector(six.sha(TREE))
+# HOPE_ZONE="y_lo,y_hi,z_min" replays with the forced-backhand zone.
+ZONE = tuple(float(v) for v in os.environ.get("HOPE_ZONE", "").split(",") if v)
+selector = StrokeSelector(six.sha(TREE), ZONE)
 DT, SPLIT = 0.02, cfg["split_y"]
 out_path, archives = sys.argv[1], sys.argv[2:] or ["heldout"]
 rows = []
@@ -66,7 +69,7 @@ with open(out_path, "w", newline="", encoding="utf-8") as f:
 r = {k: np.array([x[k] for x in rows], dtype=float) for k in ("y_from_split", "z", "pre_flips", "post_flips", "wrong_hand")}
 ybins = [-9, -0.30, -0.20, -0.15, -0.10, -0.05, 0.0, 0.05, 0.10, 0.15, 0.20, 0.30, 9]
 zbins = [0, 1.0, 1.15, 1.30, 9]
-print(f"{len(rows)} flights; split_y {SPLIT}; y<0 = forehand side")
+print(f"{len(rows)} flights; split_y {SPLIT}; zone {ZONE}; y<0 = forehand side")
 print("cell: flights / any hand change % / wrong final hand %")
 head = "y-from-split \\ z  " + "".join(f"{f'[{zbins[j]:.2f},{zbins[j+1]:.2f})':>22s}" for j in range(len(zbins) - 1))
 print(head)

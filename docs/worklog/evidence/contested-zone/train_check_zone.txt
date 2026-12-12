@@ -1,0 +1,6 @@
+[backhand zone] 1305 of 10518 rerouted training questions have no certified backhand teacher and leave the pool
+zone (-0.475, -0.275, 1.0) fixed-command questions in zone 31394 forehand among them 1564
+stream flights 162648 in zone 5789 locked forehand in zone (any pose) 1781
+stream pools [14257, 29642, 5008, 42608, 42096, 28846] revision pools [639, 4491, 5, 114, 0, 138]
+stream teacher pools [13783, 28129, 4442, 41991, 41757, 27613]
+family weights [0.20000000298023224, 0.11428571492433548, 0.20000000298023224, 0.17142857611179352, 0.20000000298023224, 0.11428571492433548]

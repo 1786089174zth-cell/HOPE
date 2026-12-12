@@ -54,8 +54,13 @@ def main(argv=None):
         if task.get("verified_selector_sha256"):
             from supermimic_hope.core.verified_strokes import StrokeSelector
             export_architecture = "dual_body_mlp_causal_six_v4"
-            if meta.get("verified_stroke_nodes") != StrokeSelector(task["verified_selector_sha256"]).metadata_nodes():
+            selector = StrokeSelector(task["verified_selector_sha256"], task.get("verified_backhand_zone", ()))
+            if meta.get("verified_stroke_nodes") != selector.metadata_nodes():
                 raise SystemExit("Bundle stroke selector differs from checkpoint")
+            if selector.zone:
+                export_architecture = "dual_body_mlp_causal_six_v5"
+            if meta.get("verified_stroke_backhand_zone", "") != selector.metadata_zone():
+                raise SystemExit("Bundle forced-backhand zone differs from checkpoint")
     if meta.get("supermimic_actor_architecture", "single") != export_architecture:
         raise SystemExit("Bundle actor architecture differs from checkpoint")
     stream = payload["config"]["task"].get("planner_replay_probability", 0) > 0

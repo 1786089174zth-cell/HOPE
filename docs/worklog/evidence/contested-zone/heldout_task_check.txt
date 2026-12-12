@@ -1,0 +1,6 @@
+held-out questions 55300; stroke changed 2717 (all FH->BH: True)
+  changed rows y range (HOME) -0.475..-0.275, z min 1.000
+  from [1610, 0, 755, 0, 352, 0] to [0, 1574, 0, 300, 0, 843]
+  teacher kept on changed rows 86.4% (plain 81.2%)
+recorded stream flights 852; final locked stroke changed on 28 (FH->BH 28)
+pools per stroke plain [121, 127, 29, 291, 190, 94] zone [96, 150, 29, 291, 190, 96]

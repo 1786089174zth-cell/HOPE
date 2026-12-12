@@ -190,7 +190,12 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                 if selector_digest:
                     from supermimic_hope.core.verified_strokes import StrokeSelector
                     updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v4"
-                    updated["verified_stroke_nodes"] = StrokeSelector(selector_digest).metadata_nodes()
+                    selector = StrokeSelector(selector_digest, config["task"].get("verified_backhand_zone", ()))
+                    updated["verified_stroke_nodes"] = selector.metadata_nodes()
+                    if selector.zone:
+                        # A new name: Runners that predate the zone reject the model instead of using the plain tree.
+                        updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v5"
+                        updated["verified_stroke_backhand_zone"] = selector.metadata_zone()
                 updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"
                 updated["supermimic_stroke_reference_sha256"] = config["task"]["motion_manifest_sha256"]
                 updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA

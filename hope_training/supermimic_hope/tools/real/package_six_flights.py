@@ -14,7 +14,7 @@ from supermimic_hope.core import mixed_six as six
 from supermimic_hope.core.causal_stream import (
     FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled, replay_revision_info, timeline,
 )
-from supermimic_hope.core.verified_strokes import StrokeSelector, TREE
+from supermimic_hope.core.verified_strokes import StrokeSelector, TREE, backhand_zone
 from supermimic_hope.core.task import STRIKE_FRAME
 from supermimic_hope.core.expanded_flights import file_sha as sha
 from expand_six_flights import save_shard
@@ -83,13 +83,18 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
                 **({"coherent_two_packet": True} if coherent else {}))
 
 
-def assemble(shards, destination, stages, selector_sha):
+def shard_zone(z):
+    return [float(v) for v in z["backhand_zone"]] if "backhand_zone" in z.files else []
+
+
+def assemble(shards, destination, stages, selector_sha, zone=()):
     destination.parent.mkdir(parents=True, exist_ok=True)
     published = destination / "manifest.json"
     if published.is_file():
         meta = json.loads(published.read_text())
         if (meta.get("coherent_two_packet", False) != coherent_two_packet_enabled()
                 or meta.get("first_packet_position_margin_m") != FIRST_PACKET_POSITION_MARGIN_M
+                or meta.get("backhand_zone", []) != list(zone)
                 or meta["stages"] != stages or meta["selector_sha256"] != selector_sha):
             raise ValueError(f"Another training bank is already published at {destination}")
         for key, digest in meta["sha256"].items():
@@ -99,7 +104,7 @@ def assemble(shards, destination, stages, selector_sha):
     with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
         candidate = Path(staging) / "bank"
         candidate.mkdir()
-        write_bank(shards, candidate, stages, selector_sha)
+        write_bank(shards, candidate, stages, selector_sha, zone)
         try:
             candidate.rename(destination)
         except OSError:
@@ -109,18 +114,20 @@ def assemble(shards, destination, stages, selector_sha):
                 raise ValueError(f"A different training bank was published at {destination}")
 
 
-def write_bank(shards, destination, stages, selector_sha):
+def write_bank(shards, destination, stages, selector_sha, zone=()):
     counts, totals, xyz = [], {}, {}
     for sh in shards:
         with np.load(sh) as z:
             if bool(z.get("coherent_two_packet", False)) != coherent_two_packet_enabled():
                 raise ValueError(f"Receiver rules differ from packed shard: {sh}")
+            if shard_zone(z) != list(zone):
+                raise ValueError(f"Forced-backhand zone differs from packed shard: {sh}")
             counts.append(len(z["row"]))
             for k, v in json.loads(str(z["counters"])).items():
                 totals[k] = totals.get(k, 0) + v
             if not xyz:
                 xyz = {k: (z[k].shape[1:], z[k].dtype) for k in z.files
-                       if k not in ("counters", "flight_sha", "ik_sha", "coherent_two_packet")}
+                       if k not in ("counters", "flight_sha", "ik_sha", "coherent_two_packet", "backhand_zone")}
     if not sum(counts):
         raise ValueError("No verified public flights")
     arrays = {k: np.lib.format.open_memmap(destination / (k+".npy"), "w+", dtype, (sum(counts),*shape))
@@ -145,6 +152,8 @@ def write_bank(shards, destination, stages, selector_sha):
     tmp = destination / "manifest.tmp"
     if coherent_two_packet_enabled():
         meta["coherent_two_packet"] = True
+    if zone:
+        meta["backhand_zone"] = list(zone)
     tmp.write_text(json.dumps(meta, indent=2))
     os.replace(tmp, destination / "manifest.json")
     print("complete", totals, "manifest sha256", sha(destination/"manifest.json"), flush=True)
@@ -154,7 +163,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--output", type=Path, help="Store derived packing shards and bank separately from the source run")
+    parser.add_argument("--backhand-zone", type=float, nargs=3, default=[], metavar=("Y_LO", "Y_HI", "Z_MIN"),
+                        help="Force the selector's forehands to backhands in this public HOME y / world z zone "
+                             "(the training recipe's verified_backhand_zone)")
     args=parser.parse_args()
+    zone=list(backhand_zone(args.backhand_zone))
     runs=args.run
     destination = args.output or runs
     output=destination/"packing"
@@ -169,13 +182,15 @@ def main():
             old_stream.extend(z["rows"][z["match"]]+offset)
     old_stream=np.unique(old_stream)
     sel_sha=sha(TREE)
-    selector=StrokeSelector(sel_sha)
+    selector=StrokeSelector(sel_sha, zone)
     stages={k:sha(runs/k/"manifest.json") for k in ("flights","ik")}
     context=dict(**stages,pack=sha(Path(__file__)),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
                  timeline=sha(Path(timeline.__code__.co_filename)))
     stamp=output/"context.json"
     if coherent_two_packet_enabled():
         context["coherent_two_packet"] = True
+    if zone:
+        context["backhand_zone"] = zone
     if stamp.exists() and json.loads(stamp.read_text())!=context:
         raise ValueError("Packing context changed")
     stamp.write_text(json.dumps(context,indent=2))
@@ -189,16 +204,17 @@ def main():
         shards.append(dest)
         if dest.exists():
             with np.load(dest) as z:
-                if str(z["flight_sha"])!=sha(flight) or str(z["ik_sha"])!=sha(ik):
+                if str(z["flight_sha"])!=sha(flight) or str(z["ik_sha"])!=sha(ik) or shard_zone(z)!=zone:
                     raise ValueError(f"Package inputs changed: {dest}")
             continue
         with np.load(flight) as z, np.load(ik) as t:
             if str(t["flight_sha"])!=sha(flight):
                 raise ValueError(f"IK input differs: {ik}")
             part=pack(z,t,selector,cfg,old_stream,offset)
-        save_shard(dest,**part,flight_sha=np.array(sha(flight)),ik_sha=np.array(sha(ik)))
+        extra=dict(backhand_zone=np.array(zone,np.float64)) if zone else {}
+        save_shard(dest,**part,**extra,flight_sha=np.array(sha(flight)),ik_sha=np.array(sha(ik)))
         print(number,"ready",len(part["row"]),part["counters"],flush=True)
-    assemble(shards,destination/"bank",stages,sel_sha)
+    assemble(shards,destination/"bank",stages,sel_sha,zone)
 
 
 if __name__=="__main__":

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -90,8 +91,16 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    if (architecture == "dual_body_mlp_causal_six_v4")
+    if (architecture == "dual_body_mlp_causal_six_v4" || architecture == "dual_body_mlp_causal_six_v5")
       stroke_selector_.load(ToVec(LookupMeta(md, alloc, "verified_stroke_nodes")));
+    // v5 = v4 with a forced-backhand zone; the zone is part of the trained stroke choice, never optional.
+    if (architecture == "dual_body_mlp_causal_six_v5") {
+      stroke_selector_.load_backhand_zone(ToVec(LookupMeta(md, alloc, "verified_stroke_backhand_zone")));
+      std::fprintf(stderr, "[pp stroke zone] forced backhand y=[%s] HOME/world z\n",
+                   LookupMeta(md, alloc, "verified_stroke_backhand_zone").c_str());
+    } else if (!LookupMetaOptional(md, alloc, "verified_stroke_backhand_zone").empty()) {
+      throw std::runtime_error("forced-backhand zone requires the dual_body_mlp_causal_six_v5 architecture");
+    }
     early_prepare_ = verified_strokes() || architecture == "dual_body_mlp_causal_six_v3";
     staged_six_ = early_prepare_ || architecture == "dual_body_mlp_causal_six_v2";
     mixed_six_ = staged_six_ || architecture == "dual_body_mlp_causal_six_v1";

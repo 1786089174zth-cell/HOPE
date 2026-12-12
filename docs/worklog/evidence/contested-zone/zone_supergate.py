@@ -1,4 +1,4 @@
-﻿"""SuperGate legal rate by strike point (offset from the -0.275 split, height) and by the hand that swung.
+"""SuperGate legal rate by strike point (offset from the -0.275 split, height) and by the hand that swung.
 
     python zone_supergate.py <by-ball.csv or SuperGate native folder> [...]
 

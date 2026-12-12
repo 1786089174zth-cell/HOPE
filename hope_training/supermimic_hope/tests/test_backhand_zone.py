@@ -1,0 +1,145 @@
+"""Forced-backhand zone: the selector's forehands near the split at head height become backhands.
+
+Training (StrokeSelector.predict, packet routes, timeline) and the Runner (VerifiedStrokeSelector::code)
+must make the same choice for the same public command.
+"""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from supermimic_hope.core import mixed_six, verified_strokes
+from supermimic_hope.core.causal_stream import FIRST_PACKET_POSITION_MARGIN_M, timeline
+from supermimic_hope.core.expanded_flights import ExpandedFlights, file_sha
+
+ZONE = (-0.475, -0.275, 1.0)
+HEADER = (Path(__file__).resolve().parents[3] / "a3_deploy/a3_deploy_example/src/a3/a3_deploy_onnx_ref/include")
+
+
+def selectors():
+    digest = mixed_six.sha(verified_strokes.TREE)
+    return verified_strokes.StrokeSelector(digest), verified_strokes.StrokeSelector(digest, ZONE)
+
+
+def public_commands():
+    with np.load(mixed_six.FT48) as bank:
+        x = np.column_stack((bank["target_position_offset"][:, 1:], bank["target_velocity"])).astype(np.float32)
+    rng = np.random.default_rng(17)
+    # Dense probes on and around the zone edges, including the exact float32 boundaries.
+    probe = x[rng.integers(len(x), size=40000)].copy()
+    probe[:, 0] = rng.uniform(-0.60, 0.05, len(probe)).astype(np.float32)
+    probe[:, 1] = rng.uniform(0.85, 1.45, len(probe)).astype(np.float32)
+    edges = probe[:600].copy()
+    edges[:200, 0], edges[200:400, 0], edges[400:, 1] = np.float32(ZONE[0]), np.float32(ZONE[1]), np.float32(ZONE[2])
+    return np.concatenate((x, probe, edges))
+
+
+def in_zone(x):
+    lo, hi, z = (np.float32(v) for v in ZONE)
+    return (x[:, 0] >= lo) & (x[:, 0] <= hi) & (x[:, 1] >= z)
+
+
+def test_zone_only_turns_forehands_into_backhands():
+    plain, zoned = selectors()
+    x = public_commands()
+    before, after = plain.predict(x), zoned.predict(x)
+    inside = in_zone(x)
+    np.testing.assert_array_equal(after[~inside], before[~inside])
+    np.testing.assert_array_equal(after[inside & (before % 2 == 1)], before[inside & (before % 2 == 1)])
+    assert (after[inside] % 2 == 1).all()
+    np.testing.assert_array_equal(zoned.predict(x, zone=False), before)
+    changed = np.flatnonzero(after != before)
+    assert len(changed) > 1000
+    mirrored = x[changed].copy()
+    mirrored[:, 0] = np.float32(2 * ZONE[1]) - mirrored[:, 0]
+    expected = plain.predict(mirrored)
+    np.testing.assert_array_equal(after[changed], np.where(expected % 2 == 0, 1, expected))
+    assert set(np.unique(after[changed])) <= {1, 3, 5}
+
+
+@pytest.mark.parametrize("zone", [(0.1, 0.0, 1.0), (0.0, 1.0), (0.0, float("nan"), 1.0), (0.0, 0.1, 1.0, 2.0)])
+def test_invalid_zone_is_rejected(zone):
+    with pytest.raises(ValueError, match="verified_backhand_zone"):
+        verified_strokes.StrokeSelector(mixed_six.sha(verified_strokes.TREE), zone)
+
+
+def test_streamed_flight_in_zone_locks_a_backhand():
+    plain, zoned = selectors()
+    cfg = json.loads((mixed_six.ASSETS / "contract_v2.json").read_text())
+    x = public_commands()
+    target = np.flatnonzero(in_zone(x) & (plain.predict(x) % 2 == 0) & (x[:, 0] < -0.30))[0]
+    events = np.zeros((6, 17))
+    events[:, 0], events[:, 4], events[:, 13] = np.arange(6) * .04, .60, 1
+    events[:, 6:8] = x[target, :2] + [cfg["home_y"], -cfg["table_z"]]
+    events[:, 14:17] = x[target, 2:]
+    for selector, hand in ((plain, 1), (zoned, -1)):
+        seq = timeline(events, cfg, ticks=40, early_prepare=True, routes=selector.packet_routes(events, cfg))
+        locked = seq[seq[:, 8] != 0]
+        assert len(locked) and (locked[:, 8] == hand).all()
+        code = int(seq[-1, 10])
+        assert code and (code % 2 == 1) == (hand > 0)
+
+
+def test_expanded_bank_must_match_zone(tmp_path, monkeypatch):
+    meta = dict(version=2, coherent_two_packet=False, first_packet_position_margin_m=FIRST_PACKET_POSITION_MARGIN_M,
+                selector_sha256="tree", calibration=mixed_six.sha(mixed_six.ASSETS / "contract_v2.json"),
+                clock=mixed_six.sha(mixed_six.ASSETS / "contract_v3.json"),
+                motion=mixed_six.sha(mixed_six.ASSETS / "manifest.json"), backhand_zone=list(ZONE))
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(meta))
+    monkeypatch.setenv("HOPE_EXPANDED_PLANNER_BANK", str(tmp_path))
+    monkeypatch.delenv("HOPE_COHERENT_TWO_PACKET", raising=False)
+    with pytest.raises(ValueError, match="forced-backhand zone"):
+        ExpandedFlights(file_sha(manifest), "tree")
+    with pytest.raises(ValueError, match="forced-backhand zone"):
+        ExpandedFlights(file_sha(manifest), "tree", (-0.5, -0.275, 1.0))
+    with pytest.raises((FileNotFoundError, KeyError)):  # zone accepted: the loader goes on to the absent arrays
+        ExpandedFlights(file_sha(manifest), "tree", ZONE)
+
+
+PROBE = r"""
+#include <cstdio>
+#include <vector>
+#include "a3_pingpong/pp_verified_stroke_selector.hpp"
+int main(int argc, char** argv) {
+  std::FILE* f = std::fopen(argv[1], "rb");
+  long n, m; double zone[3];
+  std::fread(&n, sizeof n, 1, f); std::fread(&m, sizeof m, 1, f); std::fread(zone, sizeof zone, 1, f);
+  std::vector<double> nodes(n), x(5 * m);
+  std::fread(nodes.data(), sizeof(double), n, f); std::fread(x.data(), sizeof(double), 5 * m, f);
+  std::fclose(f);
+  a3_pingpong::VerifiedStrokeSelector s;
+  s.load(nodes);
+  if (argc > 3) s.load_backhand_zone(std::vector<double>(zone, zone + 3));
+  std::FILE* out = std::fopen(argv[2], "wb");
+  for (long i = 0; i < m; ++i) {
+    const int c = s.code(x[5*i], x[5*i+1], x[5*i+2], x[5*i+3], x[5*i+4]);
+    std::fwrite(&c, sizeof c, 1, out);
+  }
+  std::fclose(out);
+}
+"""
+
+
+@pytest.mark.skipif(shutil.which("g++") is None, reason="needs a C++ compiler")
+@pytest.mark.parametrize("zoned", [False, True])
+def test_runner_selector_matches_training(tmp_path, zoned):
+    plain, zone_selector = selectors()
+    selector = zone_selector if zoned else plain
+    # The Runner receives the values that the ONNX metadata strings carry.
+    nodes = np.array(selector.metadata_nodes().split(","), dtype=np.float64)
+    zone = np.array(zone_selector.metadata_zone().split(","), dtype=np.float64)
+    x = public_commands()
+    source, binary, data, result = (tmp_path / n for n in ("probe.cpp", "probe", "in.bin", "out.bin"))
+    source.write_text(PROBE)
+    subprocess.run(["g++", "-std=c++17", "-O2", f"-I{HEADER}", str(source), "-o", str(binary)], check=True)
+    with data.open("wb") as f:
+        np.array([len(nodes), len(x)], np.int64).tofile(f)
+        zone.tofile(f)
+        nodes.tofile(f)
+        x.astype(np.float64).tofile(f)
+    subprocess.run([str(binary), str(data), str(result)] + (["zone"] if zoned else []), check=True)
+    np.testing.assert_array_equal(np.fromfile(result, np.int32), selector.predict(x) + 1)

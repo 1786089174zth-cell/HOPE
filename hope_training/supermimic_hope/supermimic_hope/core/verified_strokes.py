@@ -62,9 +62,21 @@ def teacher_arrays(split, rows, eligible):
     return index, np.vstack((np.zeros((1, 17), np.float32), params))
 
 
+def backhand_zone(values):
+    """Validate (y_lo, y_hi, z_min): public HOME y in [y_lo, y_hi] and world z >= z_min force a backhand.
+
+    The replacement backhand is the tree's choice at the y mirrored about y_hi (normally the hand split);
+    a forehand there falls back to the stand backhand. Empty means the plain tree.
+    """
+    zone = tuple(float(v) for v in values)
+    if zone and (len(zone) != 3 or not all(np.isfinite(zone)) or not zone[0] < zone[1]):
+        raise ValueError("verified_backhand_zone must be (y_lo, y_hi, z_min) with y_lo < y_hi")
+    return zone
+
+
 class StrokeSelector:
     """Preorder tree on public HOME y, world z and requested world vx, vy, vz."""
-    def __init__(self, expected_digest):
+    def __init__(self, expected_digest, zone=()):
         if mixed_six.sha(TREE) != expected_digest:
             raise ValueError("Public stroke selector differs from the checkpoint")
         with np.load(TREE, allow_pickle=False) as model:
@@ -72,14 +84,31 @@ class StrokeSelector:
         self.feature = self.nodes[:, 0].astype(np.int32)
         self.cut = self.nodes[:, 1]
         self.right = self.nodes[:, 2].astype(np.int32)
+        self.zone = backhand_zone(zone)
 
     def metadata_nodes(self):
         return ",".join(format(x, ".17g") for x in self.nodes.flat)
 
-    def predict(self, features):
+    def metadata_zone(self):
+        return ",".join(format(x, ".17g") for x in self.zone)
+
+    def predict(self, features, zone=True):
         x = np.asarray(features, dtype=np.float32)
         if x.ndim != 2 or x.shape[1] != 5 or not np.isfinite(x).all():
             raise ValueError("Expected finite public y, z and three target velocity components")
+        family = self._tree(x)
+        if zone and self.zone:
+            # Float32 throughout, exactly as VerifiedStrokeSelector::code in the Runner.
+            lo, hi, z_min = (np.float32(v) for v in self.zone)
+            hit = np.flatnonzero((x[:, 0] >= lo) & (x[:, 0] <= hi) & (x[:, 1] >= z_min) & (family % 2 == 0))
+            if len(hit):
+                mirrored = x[hit].copy()
+                mirrored[:, 0] = np.float32(2.0 * self.zone[1]) - mirrored[:, 0]
+                backhand = self._tree(mirrored)
+                family[hit] = np.where(backhand % 2 == 0, 1, backhand)
+        return family
+
+    def _tree(self, x):
         ids = np.arange(len(x))
         node = np.zeros(len(x), dtype=np.int32)
         while len(ids):

@@ -1,0 +1,5 @@
+zone () fixed-command questions in zone 30437 forehand among them 12797
+stream flights 160738 in zone 4829 locked forehand in zone (any pose) 2397
+stream pools [15976, 26406, 4950, 42587, 42068, 28567] revision pools [803, 3653, 7, 115, 0, 133]
+stream teacher pools [15461, 25129, 4388, 41990, 41733, 27436]
+family weights [0.20000000298023224, 0.11428571492433548, 0.20000000298023224, 0.17142857611179352, 0.20000000298023224, 0.11428571492433548]
