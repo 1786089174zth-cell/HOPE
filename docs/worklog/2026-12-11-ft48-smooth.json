@@ -1,0 +1,328 @@
+{
+  "session": "ft48-smooth-20261211",
+  "preflight": {
+    "preflight": true,
+    "start_iteration": 0,
+    "resume": null,
+    "seed": 17,
+    "environments": 6144,
+    "max_iterations": 100000,
+    "run_id": "preflight",
+    "git_commit": "04f984ea5ebb05b806edfff404459336f0cfaa2a",
+    "recipe_sha256": "a53d936a5645ea1515d0c74d3cf528020ed0453bd48a7662ec52235d18802043",
+    "smooth_forehands": true,
+    "selector_sha256": "df8ef1ad76a082ee105b168dceb1f39390aaa71efafb7a2f66fd4d9e604547c0",
+    "adaptive_teacher_sha256": "ad070f0f06543e02f7bc950641921e979e80cda12c1243bd1a83100361a7317b",
+    "backhand_zone": [],
+    "manifest_sha256": "79693f422c2a69f441543ecf84eda760460957ee970bef11eeaaef278452ced6",
+    "waist": 1.0,
+    "ft48_angle_and_action": true,
+    "receiver": {
+      "HOPE_EXPERIMENT_TWO_PACKET": "1",
+      "HOPE_COHERENT_TWO_PACKET": "1"
+    }
+  },
+  "inputs": {
+    "flights": "f1f96f07e21db5b34c21160468964080c79388768422e876dd2f33445e6ece36",
+    "ik": "7c665cb29b23905f30cf2f8f4592ba819a426c736f837729518123ac74daa233",
+    "receiver": "smooth-v7",
+    "pack": "b0f6974ea17e2043026537eccdc126c5b39657ab27471257af515b8f446b02b7",
+    "selector": "df8ef1ad76a082ee105b168dceb1f39390aaa71efafb7a2f66fd4d9e604547c0",
+    "calibration": "307fe9518feba855026c0eced5f72513385c93c75c28eeeffe3218841e11fbfe",
+    "timeline": "807c40a121ce1293817818f889897e3f81763c5486aa19458b17695205b056fb",
+    "coherent_two_packet": true
+  },
+  "bank_counts": {
+    "candidates": 316071,
+    "physical": 188581,
+    "scored": 188581,
+    "timely": 181861,
+    "solved": 180578,
+    "new_solved": 178821,
+    "no_public_lock": 0,
+    "locked_without_teacher": 19130,
+    "added": 159691,
+    "parents": 66161,
+    "by_locked_ready_pose": [
+      [
+        24023,
+        23536,
+        1309,
+        41725,
+        41373,
+        27725
+      ],
+      [
+        24144,
+        23545,
+        1090,
+        41748,
+        41471,
+        27693
+      ],
+      [
+        24287,
+        23426,
+        1092,
+        41700,
+        41475,
+        27711
+      ]
+    ],
+    "by_verified_stroke": [
+      63992,
+      130520,
+      40571,
+      126569,
+      44470,
+      113628
+    ]
+  },
+  "motions": {
+    "stand_forehand": "f0da6402188a0da03e40f28ba62c89eddc8f170e050d75b4da08efe2db616b83",
+    "stand_backhand": "415e48c80dc1d879a05c15f985958fe20726ed686b3b4b6aa0cad7f88955cccd",
+    "stand_forehand_video": "cefabfb5454085184db6644271cb04f5325e077e959174a4e00ff3c5f7946f85",
+    "step_backhand": "06af6203ff54de8604a4e139bb6c065b1f00b7f26264db1ed22023683afddef4",
+    "stand_forehand_right_load_smooth": "ee56804e3c48fc181239b0b052e91b80ea30d5dc96839ac8cc19be6e794f67aa",
+    "stand_backhand_left_load": "07b2a35327fc69084a0effe959db60aafc156438ffd766addd008814c105d244"
+  },
+  "teacher_sha256": "7286146cb3fb8a61effce0d733a5692d58185be81198e1b04b930359834e6ca1",
+  "probes": {
+    "heldout": {
+      "v6": {
+        "matched": 852,
+        "locked": 851,
+        "hand_match": 825,
+        "stroke_match": 758,
+        "matched_in_budget": 435,
+        "hand_switches": 15,
+        "stroke_switches": 40,
+        "median_hand_ms": 541,
+        "median_stroke_ms": 462
+      },
+      "v7": {
+        "matched": 852,
+        "locked": 851,
+        "hand_match": 823,
+        "stroke_match": 754,
+        "matched_in_budget": 624,
+        "hand_switches": 3,
+        "stroke_switches": 35,
+        "median_hand_ms": 564,
+        "median_stroke_ms": 478
+      }
+    },
+    "heldout_late": {
+      "v6": {
+        "matched": 852,
+        "locked": 851,
+        "hand_match": 829,
+        "stroke_match": 766,
+        "matched_in_budget": 120,
+        "hand_switches": 0,
+        "stroke_switches": 0,
+        "median_hand_ms": 346,
+        "median_stroke_ms": 335
+      },
+      "v7": {
+        "matched": 852,
+        "locked": 851,
+        "hand_match": 829,
+        "stroke_match": 766,
+        "matched_in_budget": 212,
+        "hand_switches": 0,
+        "stroke_switches": 0,
+        "median_hand_ms": 347,
+        "median_stroke_ms": 346
+      }
+    },
+    "train_boundary": {
+      "v6": {
+        "matched": 1015,
+        "locked": 1015,
+        "hand_match": 806,
+        "stroke_match": 766,
+        "matched_in_budget": 238,
+        "hand_switches": 80,
+        "stroke_switches": 116,
+        "median_hand_ms": 360,
+        "median_stroke_ms": 352
+      },
+      "v7": {
+        "matched": 1015,
+        "locked": 1015,
+        "hand_match": 780,
+        "stroke_match": 743,
+        "matched_in_budget": 672,
+        "hand_switches": 17,
+        "stroke_switches": 65,
+        "median_hand_ms": 396,
+        "median_stroke_ms": 390
+      }
+    }
+  },
+  "clearance": {
+    "3": 95812,
+    "5": 95056,
+    "failed": 0
+  },
+  "pd": {
+    "timed_stroke_3_v6": {
+      "n": 320,
+      "medians": {
+        "face_deg": 29.95544,
+        "distance_cm": 47.89841,
+        "velocity_error": 1.30032,
+        "peak_speed": 6.2728,
+        "rms_jerk": 628.10159,
+        "min_z": 1.0347
+      },
+      "matches_by_ms": {
+        "360": 0,
+        "380": 0,
+        "400": 0,
+        "420": 0,
+        "440": 0,
+        "460": 20,
+        "480": 32,
+        "500": 32,
+        "600": 32,
+        "640": 32
+      },
+      "threshold_ms": 480
+    },
+    "timed_stroke_3_v7": {
+      "n": 320,
+      "medians": {
+        "face_deg": 30.3978,
+        "distance_cm": 48.59667,
+        "velocity_error": 1.29738,
+        "peak_speed": 5.99965,
+        "rms_jerk": 517.70342,
+        "min_z": 1.03471
+      },
+      "matches_by_ms": {
+        "360": 0,
+        "380": 0,
+        "400": 0,
+        "420": 0,
+        "440": 20,
+        "460": 32,
+        "480": 32,
+        "500": 32,
+        "600": 32,
+        "640": 32
+      },
+      "threshold_ms": 460
+    },
+    "timed_stroke_5_v6": {
+      "n": 384,
+      "medians": {
+        "face_deg": 30.59369,
+        "distance_cm": 45.25084,
+        "velocity_error": 1.44487,
+        "peak_speed": 6.14794,
+        "rms_jerk": 615.14224,
+        "min_z": 1.01415
+      },
+      "matches_by_ms": {
+        "360": 0,
+        "380": 0,
+        "400": 0,
+        "420": 0,
+        "440": 0,
+        "460": 1,
+        "480": 16,
+        "500": 30,
+        "600": 32,
+        "640": 32,
+        "680": 32,
+        "700": 32
+      },
+      "threshold_ms": 500
+    },
+    "timed_stroke_5_v7": {
+      "n": 384,
+      "medians": {
+        "face_deg": 31.48888,
+        "distance_cm": 45.62832,
+        "velocity_error": 1.43163,
+        "peak_speed": 5.39557,
+        "rms_jerk": 501.52358,
+        "min_z": 1.01428
+      },
+      "matches_by_ms": {
+        "360": 0,
+        "380": 0,
+        "400": 0,
+        "420": 0,
+        "440": 2,
+        "460": 30,
+        "480": 32,
+        "500": 32,
+        "600": 32,
+        "640": 32,
+        "680": 32,
+        "700": 32
+      },
+      "threshold_ms": 460
+    },
+    "paired_stroke_3_v6": {
+      "n": 640,
+      "medians": {
+        "face_deg": 38.69033,
+        "distance_cm": 53.66901,
+        "velocity_error": 2.00431,
+        "peak_speed": 6.17555,
+        "rms_jerk": 898.36119,
+        "min_z": 1.028
+      }
+    },
+    "paired_stroke_3_v7": {
+      "n": 640,
+      "medians": {
+        "face_deg": 38.83047,
+        "distance_cm": 54.61805,
+        "velocity_error": 1.97672,
+        "peak_speed": 5.67032,
+        "rms_jerk": 757.7529,
+        "min_z": 1.02813
+      }
+    },
+    "paired_stroke_5_v6": {
+      "n": 768,
+      "medians": {
+        "face_deg": 35.15648,
+        "distance_cm": 46.84033,
+        "velocity_error": 1.82969,
+        "peak_speed": 5.90541,
+        "rms_jerk": 846.90944,
+        "min_z": 1.00744
+      }
+    },
+    "paired_stroke_5_v7": {
+      "n": 768,
+      "medians": {
+        "face_deg": 35.44794,
+        "distance_cm": 48.34183,
+        "velocity_error": 1.81926,
+        "peak_speed": 5.12298,
+        "rms_jerk": 693.86116,
+        "min_z": 1.00749
+      }
+    }
+  },
+  "sha256": {
+    "bridge.py": "1ba3475f5f2067404103b1d2583c8b59dbb25381375cdd9984f3a53b1a85221d",
+    "linux/solve.py": "c260673b0a281058d5d368bb5187b2c466f7efb8a7549a70caa1523e075833e0",
+    "linux/six_ik_native.so": "bdadd14388198607114c41289d5c4676954211e9eb0e23065f3aac672db45fdf",
+    "smoke.json": "06f5ac92c39c1a276b5c550efa6324fd2ef59afdd073ac57ccfbc0a1015ae50f",
+    "receiver.json": "583b2f31309114ca8b15a9993d47d06dd42717d40a228a0a51762d38b3cdb35c",
+    "final-timed.csv": "cfabf316d0aa4a2e4f78b240787fa2e09311e73bbf59f86c531221b5ce214138",
+    "final-paired.csv": "7b45632948ab4424c49e2c1ab2a51bc6054105f100117c5e78a8f1511d9107a2",
+    "final-check.log": "2c6029a890de51bfd855ae8000fd477b46970ce13db8aa98fec8a242fa6ddb8d",
+    "failed.csv": "bd128147e154a03a37b55be03c7cef5a1ade897aac895d81aa997cc2c4a963f2",
+    "tests.log": "813fc6b9825d9587b75d26cb6051be376fd56a3fef3c01365511054310afebd2",
+    "parity.log": "54c6e601ef04f1e00f283b665656eae897c20dfa486fca210d2ccddde048d6ac"
+  }
+}
