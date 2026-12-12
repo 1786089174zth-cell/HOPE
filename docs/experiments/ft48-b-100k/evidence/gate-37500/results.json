@@ -1,0 +1,59 @@
+{
+  "iteration": 37500,
+  "weight_sha256": "72cc078a42af503c02ee4d6fea802b202358358349828395e877f47e5c1bdecf",
+  "onnx_sha256": "2bb0f3fc53ad70bfb931a567afa55fa59fe4450fae7b58a8aa9c05e361409ecd",
+  "source_commit": "a7556988532490648fc843b902ef4287fa0407a5",
+  "Gate3": {
+    "trials": 26,
+    "contacts": 26,
+    "legal": 26,
+    "falls": 0,
+    "contact_rate": 1.0,
+    "legal_rate": 1.0,
+    "legal_given_contact": 1.0,
+    "engaged": 26,
+    "complete_trajectories": 26,
+    "lifecycle_status": "failed",
+    "gate_pass": false,
+    "nonlegal": []
+  },
+  "SuperGate": {
+    "trials": 1200,
+    "contacts": 1139,
+    "legal": 826,
+    "falls": 0,
+    "contact_rate": 0.9491666666666667,
+    "legal_rate": 0.6883333333333334,
+    "legal_given_contact": 0.7251975417032485,
+    "by_actual_swing_sign": {
+      "-1": {
+        "trials": 701,
+        "contact_trials": 674,
+        "legal_returns": 551,
+        "valid_plan_trials": 701,
+        "naturally_completed_trials": 700,
+        "fall_indicator_trials": 0
+      },
+      "0": {
+        "trials": 0,
+        "contact_trials": 0,
+        "legal_returns": 0,
+        "valid_plan_trials": 0,
+        "naturally_completed_trials": 0,
+        "fall_indicator_trials": 0
+      },
+      "1": {
+        "trials": 499,
+        "contact_trials": 465,
+        "legal_returns": 275,
+        "valid_plan_trials": 499,
+        "naturally_completed_trials": 499,
+        "fall_indicator_trials": 0
+      }
+    },
+    "legal_gained_vs_35000": 31,
+    "legal_lost_vs_35000": 26,
+    "valid_plan_trials": 1200,
+    "naturally_completed_trials": 1199
+  }
+}

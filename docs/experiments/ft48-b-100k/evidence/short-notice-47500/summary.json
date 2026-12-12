@@ -1,0 +1,125 @@
+{
+  "220": {
+    "current": {
+      "n": 21,
+      "hits": 9,
+      "legal": 0
+    },
+    "professor_on_time_or_late": {
+      "n": 21,
+      "hits": 10,
+      "legal": 5
+    },
+    "our_200ms_earlier": {
+      "n": 21,
+      "hits": 21,
+      "legal": 18
+    },
+    "professor_full_test": {
+      "hits": 10,
+      "legal": 5
+    },
+    "professor_notification_ms": [
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220,
+      220
+    ],
+    "professor_newly_legal": [
+      "168221",
+      "126672",
+      "133127",
+      "169150",
+      "76131"
+    ],
+    "our_saved_misses": 12,
+    "our_newly_legal": 18
+  },
+  "240": {
+    "current": {
+      "n": 39,
+      "hits": 24,
+      "legal": 6
+    },
+    "professor_on_time_or_late": {
+      "n": 37,
+      "hits": 24,
+      "legal": 12
+    },
+    "our_200ms_earlier": {
+      "n": 39,
+      "hits": 38,
+      "legal": 25
+    },
+    "professor_full_test": {
+      "hits": 24,
+      "legal": 12
+    },
+    "professor_notification_ms": [
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240,
+      240
+    ],
+    "professor_newly_legal": [
+      "140298",
+      "128622",
+      "87283",
+      "12224",
+      "100780",
+      "11218"
+    ],
+    "our_saved_misses": 14,
+    "our_newly_legal": 20
+  }
+}

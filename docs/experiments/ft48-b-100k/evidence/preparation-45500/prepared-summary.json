@@ -1,0 +1,82 @@
+{
+  "all_candidates": {
+    "n": 803,
+    "status": {
+      "post": 357,
+      "pre": 391,
+      "boundary": 55
+    },
+    "pre_or_boundary": 446,
+    "lead_ms": 140.0,
+    "onset_ms": 80.0,
+    "hand_before": 114
+  },
+  "long_window": {
+    "n": 306,
+    "status": {
+      "pre": 286,
+      "boundary": 6,
+      "post": 14
+    },
+    "pre_or_boundary": 292,
+    "lead_ms": 200.0,
+    "onset_ms": 100.0,
+    "hand_before": 86
+  },
+  "short_window": {
+    "n": 497,
+    "status": {
+      "post": 343,
+      "pre": 105,
+      "boundary": 49
+    },
+    "pre_or_boundary": 154,
+    "lead_ms": 60.0,
+    "onset_ms": 60.0,
+    "hand_before": 28
+  },
+  "historical_225": {
+    "n": 225,
+    "status": {
+      "pre": 219,
+      "boundary": 4,
+      "post": 2
+    },
+    "pre_or_boundary": 223,
+    "lead_ms": 220.0,
+    "onset_ms": 100.0,
+    "hand_before": 61
+  },
+  "examples": [
+    {
+      "question": "764206",
+      "hand_ms": "300",
+      "lock_ms": "300",
+      "actor_ms": "160",
+      "actor_status": "pre",
+      "actor_channel": "normal",
+      "teacher_ms": "80",
+      "contact": "1",
+      "legal": "1"
+    },
+    {
+      "question": "652549",
+      "hand_ms": "80",
+      "lock_ms": "320",
+      "actor_ms": "100",
+      "actor_status": "pre",
+      "actor_channel": "center",
+      "teacher_ms": "440",
+      "contact": "1",
+      "legal": "1"
+    }
+  ],
+  "counts": {
+    "total": 852,
+    "visible": 851,
+    "hand_locked": 851,
+    "final_locked": 851,
+    "early_200ms": 306,
+    "qualified": 803
+  }
+}

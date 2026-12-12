@@ -1,0 +1,48 @@
+{
+  "ft48-B-fresh-s17-100k-WTHzRo": {
+    "cloud_sample_rows": 100,
+    "keys_checked": [
+      "collect/reward_per_s",
+      "policy/imagined_reward_per_s",
+      "task/physical_legal_return_rate",
+      "reward/landing",
+      "ft48_interior/attempts",
+      "ft48_interior/contacts",
+      "ft48_interior/legal_returns",
+      "ft48_edge/attempts",
+      "ft48_edge/contacts",
+      "ft48_edge/legal_returns",
+      "native_stream/attempts",
+      "native_stream/contacts",
+      "native_stream/legal_returns"
+    ],
+    "source_rows": 4000,
+    "range": [
+      0,
+      99975
+    ]
+  },
+  "hope-six-two-packet-s17-100k-xVj3xd": {
+    "cloud_sample_rows": 100,
+    "keys_checked": [
+      "collect/reward_per_s",
+      "policy/imagined_reward_per_s",
+      "task/physical_legal_return_rate",
+      "reward/landing",
+      "ft48_interior/attempts",
+      "ft48_interior/contacts",
+      "ft48_interior/legal_returns",
+      "ft48_edge/attempts",
+      "ft48_edge/contacts",
+      "ft48_edge/legal_returns",
+      "native_stream/attempts",
+      "native_stream/contacts",
+      "native_stream/legal_returns"
+    ],
+    "source_rows": 2739,
+    "range": [
+      0,
+      68450
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "source_questions": 158281,
+  "raw_packets": 4615188,
+  "changed": 4954,
+  "opposite": 4826,
+  "clock": 2,
+  "changed_over_2e_minus_5": 4828,
+  "changed_without_trigger": 126,
+  "either": 4828,
+  "changed_tables": 4954,
+  "changed_locks": 0,
+  "changed_codes": 0,
+  "changed_notice": 0,
+  "changed_revision": 841,
+  "changed_first_side": 0,
+  "shards_verified": 618,
+  "poses": 3,
+  "bank": "/home/tianhe/ppq004-view/hope-six-long-6dXdpS/expanded/bank",
+  "manifest": "ac61053180dbc136644c010783d4f6fdafe6d401d2e94155fee44a33a265ba4f"
+}

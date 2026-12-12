@@ -1,0 +1,21 @@
+{
+  "manifest": "ac61053180dbc136644c010783d4f6fdafe6d401d2e94155fee44a33a265ba4f",
+  "base_traces": 2453,
+  "heldout_overlap": 0,
+  "all_ik_parameters_checked": true,
+  "expanded": 158281,
+  "poses": 3,
+  "ticks": 61,
+  "actual_train_drawable": 160733,
+  "teacher_drawable": 156133,
+  "all_expanded_pose_tables_identical_to_pack": true,
+  "all_expanded_locks_paired": true,
+  "train_getter_examples": [
+    782168,
+    792256,
+    820339,
+    765753,
+    612382,
+    643968
+  ]
+}

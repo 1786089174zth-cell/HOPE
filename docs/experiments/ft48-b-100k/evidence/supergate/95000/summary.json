@@ -1,0 +1,36 @@
+{
+  "student": {
+    "trials": 1200,
+    "contact_trials": 1146,
+    "legal_returns": 904,
+    "valid_plan_trials": 1200,
+    "naturally_completed_trials": 1200,
+    "fall_indicator_trials": 0,
+    "by_actual_swing_sign": {
+      "-1": {
+        "trials": 701,
+        "contact_trials": 676,
+        "legal_returns": 576,
+        "valid_plan_trials": 701,
+        "naturally_completed_trials": 701,
+        "fall_indicator_trials": 0
+      },
+      "0": {
+        "trials": 0,
+        "contact_trials": 0,
+        "legal_returns": 0,
+        "valid_plan_trials": 0,
+        "naturally_completed_trials": 0,
+        "fall_indicator_trials": 0
+      },
+      "1": {
+        "trials": 499,
+        "contact_trials": 470,
+        "legal_returns": 328,
+        "valid_plan_trials": 499,
+        "naturally_completed_trials": 499,
+        "fall_indicator_trials": 0
+      }
+    }
+  }
+}

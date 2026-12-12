@@ -1,0 +1,23 @@
+{
+  "iteration": 0,
+  "env_steps": 0,
+  "resume": null,
+  "tape_position": null,
+  "optimizer_state_sizes": {
+    "actor": 0,
+    "critic": 0,
+    "world_model": 0
+  },
+  "actor_equals_ema": true,
+  "tape_fields": [
+    "T",
+    "N",
+    "device",
+    "ptr",
+    "size",
+    "data",
+    "_episode",
+    "_since"
+  ],
+  "two_packet": "1"
+}

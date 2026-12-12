@@ -1,0 +1,10 @@
+question,event,ms_since_first_visible,ms_relative_to_contact,actor_stroke_code
+948782,command,0,-717,-1
+948782,command,40,-677,-2
+948782,command,60,-657,-1
+948782,command,160,-557,-6
+948782,command,200,-517,-1
+948782,command,220,-497,-2
+948782,command,240,-477,-8
+948782,command,260,-457,2
+948782,mesh_contact,717,0,2
