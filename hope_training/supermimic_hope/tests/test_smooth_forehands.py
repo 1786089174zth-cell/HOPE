@@ -28,3 +28,50 @@ def test_short_and_long_notice_preserve_original():
         actual = mixed_six.use_smooth_forehand(lead, torch.full_like(lead, i))
         assert actual.tolist() == [False, False, False, i in (2, 4), i in (2, 4),
                                    i == 4, i == 4, False, False]
+
+
+def test_fast_notice_switch_has_exact_bounds_and_same_weights_for_both_forehands():
+    lead = torch.tensor([.20, .34, .36, .38, .40, .42, .44, .46, .70, .9])
+    expected = torch.tensor([0., 0., 1., 1., .65, .45, .25, 0., 0., 0.])
+    for f in range(6):
+        weight = mixed_six.shared_forehand_weight(lead, torch.full_like(lead, f))
+        assert torch.equal(weight, expected if f in (2, 4) else torch.zeros_like(lead))
+
+
+def test_real_shared_forehands_preserve_contact_and_other_strokes():
+    import numpy as np
+
+    source = torch.zeros(6, 140, 75)
+    for f in (1, 2, 4):
+        path = (mixed_six.BASE if f == 1 else mixed_six.ASSETS)/(mixed_six.NAMES[f]+".npz")
+        with np.load(path) as z:
+            source[f, :, 13:44] = torch.tensor(z["joint_pos"])
+            source[f, :, 44:] = torch.tensor(z["joint_vel"])
+    saved = source.clone()
+    fast = mixed_six.shared_forehands(source, source[1, 0])
+    assert torch.equal(source, saved)
+    slow = saved.clone()
+    mixed_six.shape_forehands(slow, source[1, 0], yaw=(-.06, -.06))
+    swing = [base+j for base in (13, 44) for j in (2, 5, 8, *RIGHT_ARM)]
+    untouched = [base+j for base in (13, 44) for j in (11, 12, 16, 17, 21, 23, 25, 27, 29)]
+    for _, strength in mixed_six.SHARED_FOREHAND_BLENDS:
+        ref = slow.lerp(fast, strength)
+        assert torch.isfinite(ref).all()
+        assert torch.equal(ref[[0, 1, 3, 5]], saved[[0, 1, 3, 5]])
+        assert torch.equal(ref[:, 55:], saved[:, 55:])
+        assert torch.equal(ref[:, :, untouched], saved[:, :, untouched])
+        assert torch.equal(ref[2, :, swing], ref[4, :, swing])
+        assert not torch.equal(ref[2, 41:55, swing], saved[2, 41:55, swing])
+        assert not torch.equal(ref[2, 41:55, 23], ref[4, 41:55, 23])
+
+
+def test_shared_recipe_reuses_v8_assets_without_shortening_fixed_notices():
+    import json
+    from pathlib import Path
+
+    configs = Path(__file__).resolve().parents[1]/"configs"
+    v8 = json.loads((configs/"ft48_reachable_fresh_s17.json").read_text())
+    v9 = json.loads((configs/"ft48_shared_fresh_s17.json").read_text())
+    assert v8["task"]["fixed_notice_weights"]
+    assert v9["task"] == dict(v8["task"], shared_forehands=True, fixed_notice_weights=[])
+    assert v9["resume"] is None

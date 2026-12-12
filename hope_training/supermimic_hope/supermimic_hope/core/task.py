@@ -465,6 +465,7 @@ class TaskCfg:
     reachable: bool = False
     refined_ik_sha256: str = ""
     short_ready_sha256: str = ""
+    shared_forehands: bool = False  # v9 short-clock 3/5 preparation
     smooth_forehands: bool = False  # v7 motion and receiver are a single training contract
     waist_overspeed: float = 0.  # signed reward weight for excess normal speed on a central backhand
     expanded_planner_sha256: str = ""  # train-only, hash of the external verified flight manifest
@@ -939,6 +940,8 @@ class FourStrokeTask:
         self.hold_ref[13 + NJ:] = 0.0
         self.short_ready_rows = None
         self.notice_mix = 0.  # offline verifiers can disable the fixed notice curriculum
+        if cfg.shared_forehands and (not cfg.reachable or cfg.fixed_notice_weights):
+            raise ValueError("Shared forehands require V8 selection and original fixed notices")
         if cfg.reachable and not cfg.smooth_forehands:
             raise ValueError("v8 requires the smooth six-stroke clock")
         if cfg.smooth_forehands:
@@ -949,6 +952,10 @@ class FourStrokeTask:
             self.original_clip = self.clip.clone()
             self.original_ready = mixed_six.side_preparation(self.original_clip, self.hold_ref, per_stroke=True)
             mixed_six.shape_forehands(self.clip, self.hold_ref)
+            if cfg.shared_forehands:
+                self.fast_clip = mixed_six.shared_forehands(self.original_clip, self.hold_ref)
+                self.shared_base = self.original_clip.clone()
+                mixed_six.shape_forehands(self.shared_base, self.hold_ref, yaw=(-.06, -.06))
         if self.revised:
             self.side_ready = mixed_six.side_preparation(self.clip, self.hold_ref, per_stroke=self.early_prepare and not cfg.reachable)
         self.T = torch.tensor(cfg.minimum_lead, **f32)
@@ -1712,6 +1719,12 @@ class FourStrokeTask:
             from .mixed_six import use_smooth_forehand
             lead = torch.where(self.causal_active, self.first_forecast[self.causal_id], self.notice)
             ref = torch.where(use_smooth_forehand(lead, f)[:, None], ref, self.original_clip[f, frame])
+            if getattr(self.cfg, "shared_forehands", False):
+                from .mixed_six import shared_forehand_weight
+                # First visible notice is fixed for the stroke. Never switch on the countdown.
+                weight = shared_forehand_weight(lead, f)
+                shared = torch.lerp(self.shared_base[f, frame], self.fast_clip[f, frame], weight[:, None])
+                ref = torch.where(weight[:, None] > 0, shared, ref)
         clip_window = getattr(self, "window_coeff", None) is not None
         direct_window = getattr(self, "direct_window", None) is not None
         fit_clip = getattr(self, "_fit_window", False)

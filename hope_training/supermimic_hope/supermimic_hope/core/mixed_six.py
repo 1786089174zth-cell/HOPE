@@ -189,6 +189,63 @@ def use_smooth_forehand(lead, family):
                                | ((family == 4) & (lead <= .70+1e-6)))
 
 
+# Each blend is constant throughout a shot. Check all four with the IK verifier.
+SHARED_FOREHAND_BLENDS = ((.38, 1.), (.40, .65), (.42, .45), (.44, .25))
+
+
+def shared_forehand_weight(lead, family):
+    """First visible notice in seconds, never the evolving time to strike."""
+    import torch
+
+    weight = torch.zeros_like(lead)
+    for end, amount in reversed(SHARED_FOREHAND_BLENDS):
+        weight = torch.where(lead <= end + 1e-6, amount, weight)
+    enabled = ((family == 2) | (family == 4)) & (lead >= .36 - 1e-6)
+    return torch.where(enabled, weight, 0.)
+
+
+def shared_forehands(original, hold):
+    """Same nominal waist/arm swing for 3 and 5; keep their different leg loads.
+
+    Per-ball IK is applied afterwards. Both lobes have zero displacement, speed
+    and acceleration at their endpoints. Rejoin the original pose and rates at
+    -100 ms so the IK contact stencil, follow-through and recovery are intact.
+    """
+    import torch
+    from .task import RIGHT_ARM
+
+    clips = original.clone()
+    swing = (2, 5, 8, *RIGHT_ARM)
+    _shape_joints(clips, hold, swing, 31, 55)
+    # Seed-17 paired PD fit. Radians in waist yaw/roll/pitch, RIGHT_ARM order.
+    pulses = (
+        (31, (-.36851, .00046, .00007, .14264, -.08050, .01269, .08704, -.00140, .01385, .05176)),
+        (41, (-.02336, .02325, .00357, .38840, -.12158, -.19715, .17853, .00885, -.01058, .01734)),
+    )
+    # Keep the source right-load legs on 5. For 3, pair the shorter backswing
+    # with a hip counter-rotation and small bilateral support corrections.
+    from ..a3 import JOINTS
+    legs = [JOINTS.index(f"{side}_{part}_joint")
+            for part in ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll")
+            for side in ("left", "right")]
+    support = ((.00049, -.03102, -.04548, -.00647, -.00144, -.00056),
+               (-.00953, -.00549, -.08508, -.00606, -.00146, -.00342))
+    frames = torch.arange(55, device=clips.device, dtype=clips.dtype)
+    for (start, offset), (hip, roll, yaw, bias, pitch, ankle) in zip(pulses, support):
+        x = ((frames - start) / (55 - start)).clamp(0, 1)
+        w = 64*x**3*(1-x)**3
+        dw = 192*x**2*(1-x)**2*(1-2*x)/(.02*(55-start))
+        delta = clips.new_tensor(offset)
+        for f in (2, 4):
+            clips[f, :55, [13+j for j in swing]] += w[:, None]*delta
+            clips[f, :55, [44+j for j in swing]] += dw[:, None]*delta
+        stance = clips.new_tensor((hip+bias, hip-bias, roll, roll, yaw, yaw, -1.4*hip, -1.4*hip,
+                                   pitch+bias, pitch-bias, ankle, ankle))
+        clips[2, :55, [13+j for j in legs]] += w[:, None]*stance
+        clips[2, :55, [44+j for j in legs]] += dw[:, None]*stance
+    return clips
+
+
 def shape_forehands(clips, hold, yaw=(-.06, -.08)):
     import torch
     from .task import RIGHT_ARM

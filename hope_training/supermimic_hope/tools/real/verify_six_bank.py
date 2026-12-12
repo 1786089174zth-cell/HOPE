@@ -146,7 +146,7 @@ class Clocks:
         task.reset(ids)
         task.family[:] = ids
         if cfg.task.smooth_forehands:
-            task.notice.fill_(.90 if original_path else .50)  # both paths of strokes 3 and 5
+            task.notice.fill_(.90 if original_path else (.38 if cfg.task.shared_forehands else .50))
         task.row[:] = ids
         task.has_teacher[ids] = False
         if task.selector is not None:

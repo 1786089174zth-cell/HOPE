@@ -40,7 +40,8 @@ def prepare_checkout():
             f"/{pkg}/assets/general_questions_v1_g1234_urdf2_home058_split034.npz",
             f"/{pkg}/configs/ft48_reachable_fresh_s17.json", f"/{pkg}/configs/ft48_v8_requirements.txt",
             f"/{pkg}/docs/ft48_v8.md", f"/{six}/*.npz", f"/{six}/*.json",
-            f"/{six}/flights/*/packets.npz", "/"+ARCHIVE.relative_to(ROOT).as_posix(),
+            f"/{pkg}/configs/ft48_shared_fresh_s17.json", f"/{six}/flights/",
+            "/"+ARCHIVE.relative_to(ROOT).as_posix(),
             f"/{base}/stand_forehand.npz", f"/{base}/stand_backhand.npz", f"/{base}/step_backhand.npz",
         ]
         print("Fetching FT48 training files...", flush=True)
@@ -74,6 +75,8 @@ def main():
     parser.add_argument("--inputs", type=Path, default=ROOT/"ft48-v8-inputs")
     parser.add_argument("--output", type=Path, help="Fresh output directory. Defaults to runs/<timestamp>")
     parser.add_argument("--large", action="store_true", help="6144 environments, requires more GPU memory")
+    parser.add_argument("--shared-forehands", action="store_true",
+                        help="Experimental v9 forehands and uncapped fixed notices, reuses v8 inputs")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true", help="Fetch and unpack v8 data in a new sparse clone")
     mode.add_argument("--check-only", action="store_true")
@@ -104,9 +107,11 @@ def main():
         os.environ.setdefault(key, "1")
     sys.path.insert(0, str(PKG/"tools"))
     import train_coherent_fresh
-    name = "ft48-v8-" + ("smoke-" if args.smoke else "") + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    prefix = "ft48-v9-" if args.shared_forehands else "ft48-v8-"
+    recipe = "ft48_shared_fresh_s17.json" if args.shared_forehands else "ft48_reachable_fresh_s17.json"
+    name = prefix + ("smoke-" if args.smoke else "") + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output = (args.output or ROOT/"runs"/name).resolve()
-    options = [str(data/"bank"), str(output), "--recipe", str(PKG/"configs/ft48_reachable_fresh_s17.json")]
+    options = [str(data/"bank"), str(output), "--recipe", str(PKG/"configs"/recipe)]
     if args.check_only:
         options.append("--check-only")
     if args.smoke:

@@ -75,6 +75,7 @@ def main(argv=None):
                    recipe=str(recipe), recipe_sha256=file_sha(recipe),
                    short_ready_sha256=cfg.task.short_ready_sha256,
                    reachable=cfg.task.reachable, refined_ik_sha256=cfg.task.refined_ik_sha256,
+                   shared_forehands=cfg.task.shared_forehands,
                    smooth_forehands=cfg.task.smooth_forehands,
                    selector_sha256=cfg.task.verified_selector_sha256,
                    adaptive_teacher_sha256=cfg.task.adaptive_teacher_sha256,

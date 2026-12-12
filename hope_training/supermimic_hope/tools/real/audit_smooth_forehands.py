@@ -1,4 +1,4 @@
-"""Compare matched v6/v7 references with CPU MuJoCo PD tracking, without an actor."""
+"""Compare matched six-stroke forehand references with CPU MuJoCo PD tracking, without an actor."""
 import argparse
 import csv
 import json
@@ -47,14 +47,26 @@ def compare(recipe, samples, scan, seed, unbounded, notice):
     if scan:
         choices.extend((f"yaw{angle}", (angle, angle)) for angle in
                        (0., -.02, -.04, -.06, -.08, -.10, -.12, -.14))
+    shared = cfg.task.shared_forehands
+    if shared and (not notice or unbounded or scan):
+        raise ValueError("Shared comparison requires --notice without --scan or --unbounded")
+    if shared:
+        anchors = json.loads((mixed_six.ARCHIVES/"motor_calibration.json").read_text())
+        joints = np.array(anchors["pose_joints"])
+        choices = [("v6", None), ("v8", None), ("v9", None)]
     rows = []
-    for label, yaw in choices:
+    for pose, (label, yaw) in ((i, item) for i in range(3 if shared else 1) for item in choices):
+        task.cfg.shared_forehands = label == "v9"
+        if shared:
+            initial[:, 1+sim.ix["qpos"][joints]] = anchors["pose_anchors"][pose]
         task.clip.copy_(original)
-        if label == "v7":
+        if label in ("v7", "v8", "v9"):
             mixed_six.shape_forehands(task.clip, task.hold_ref)
         elif yaw is not None:
             mixed_six.shape_forehands(task.clip, task.hold_ref, yaw)
         steps = (11, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 32, 34, 35, 37, 40, 45)
+        if shared:
+            steps = (45,) if label == "v6" else (17, 18, 19, 20, 21, 22, 23)
         for ticks in steps:
             task.notice.fill_(.50 if unbounded or scan else ticks*task.dt)
             refs = []
@@ -74,6 +86,8 @@ def compare(recipe, samples, scan, seed, unbounded, notice):
                 # commands before the announcement cannot depend on the answer.
                 ready = original[:2, STRIKE_FRAME-44:STRIKE_FRAME+1, 13:44].mean(0)
                 ready[:, task.stroke_joints] = task.hold_ref[13+task.stroke_joints]
+                if shared:
+                    ready[:, joints] = torch.tensor(anchors["pose_anchors"][pose])
                 swing = torch.lerp(ready[-ticks:], qdes[:, -ticks:], weight)
                 cmd = torch.cat((ready[:45-ticks].expand(n, -1, -1), swing), 1)
             ctrl = np.repeat(cmd.numpy().astype(float), sim.substeps, axis=1)
@@ -94,7 +108,7 @@ def compare(recipe, samples, scan, seed, unbounded, notice):
             if notice and ticks == 45 and label == "v6":
                 full = pos, vel, normal, s[:, 2]
             for i in range(n):
-                rows.append(dict(version=label, stroke=int(task.family[i])+1, lead_ms=ticks*20,
+                rows.append(dict(version=label, pose=pose, stroke=int(task.family[i])+1, lead_ms=ticks*20,
                     raw=int(task.raw_bank_rows[int(task.row[i])]), face_deg=float(err[i]),
                     distance_cm=float(distance[i]), velocity_error=float(dv[i]),
                     peak_speed=float(abs(speeds[i]).max()), rms_jerk=float(np.sqrt(np.mean(jerk[i]**2))),
@@ -111,8 +125,12 @@ def compare(recipe, samples, scan, seed, unbounded, notice):
                     r["matches_full"] = int((p-full[0][i]).norm() < .075 and (v-full[1][i]).norm() < .5
                                             and axis @ full[2][i] > .9659258 and min(z, full[3][i]) > .6)
         for f in (3, 5):
-            group = [r for r in rows if r["version"] == label and r["stroke"] == f]
-            print(label, f, *(round(np.median([r[k] for r in group]), 3) for k in
+            group = [r for r in rows if r["version"] == label and r["pose"] == pose and r["stroke"] == f]
+            if shared:
+                print(label, pose, f, "pass counts by lead (ms)",
+                      {t*20: sum(r["matches_full"] for r in group if r["lead_ms"] == t*20)
+                       for t in steps}, flush=True)
+            print(label, pose, f, *(round(np.median([r[k] for r in group]), 3) for k in
                 ("face_deg", "distance_cm", "velocity_error", "peak_speed", "rms_jerk", "min_z")), flush=True)
     return rows
 
