@@ -1,0 +1,124 @@
+{
+  "1.0": {
+    "outcomes": {
+      "miss": 192,
+      "legal": 507,
+      "short_or_net": 259,
+      "no_bounce": 234,
+      "other": 4,
+      "wide": 4
+    },
+    "legal_landing_x_median": 1.95814541072,
+    "by_group": {
+      "forehand": {
+        "n": 375,
+        "legal": 163
+      },
+      "backhand_waist_front": {
+        "n": 665,
+        "legal": 249
+      },
+      "backhand_wide": {
+        "n": 160,
+        "legal": 95
+      }
+    }
+  },
+  "0.9": {
+    "outcomes": {
+      "miss": 179,
+      "short_or_net": 317,
+      "legal": 470,
+      "no_bounce": 229,
+      "other": 4,
+      "wide": 1
+    },
+    "legal_landing_x_median": 1.82439527299,
+    "by_group": {
+      "forehand": {
+        "n": 375,
+        "legal": 149
+      },
+      "backhand_waist_front": {
+        "n": 665,
+        "legal": 240
+      },
+      "backhand_wide": {
+        "n": 160,
+        "legal": 81
+      }
+    },
+    "paired_vs_1.0": {
+      "gained": 16,
+      "lost": 53,
+      "transitions": {
+        "legal->short_or_net": 34,
+        "other->short_or_net": 4,
+        "no_bounce->legal": 4,
+        "short_or_net->legal": 8,
+        "miss->legal": 3,
+        "short_or_net->miss": 5,
+        "legal->no_bounce": 14,
+        "legal->miss": 1,
+        "miss->no_bounce": 8,
+        "no_bounce->miss": 4,
+        "no_bounce->short_or_net": 30,
+        "legal->other": 4,
+        "miss->short_or_net": 12,
+        "short_or_net->no_bounce": 10,
+        "wide->short_or_net": 1,
+        "wide->no_bounce": 2,
+        "no_bounce->wide": 1,
+        "wide->legal": 1
+      }
+    }
+  },
+  "0.8": {
+    "outcomes": {
+      "miss": 158,
+      "short_or_net": 430,
+      "no_bounce": 264,
+      "legal": 332,
+      "other": 15,
+      "wide": 1
+    },
+    "legal_landing_x_median": 1.77057520389,
+    "by_group": {
+      "forehand": {
+        "n": 375,
+        "legal": 69
+      },
+      "backhand_waist_front": {
+        "n": 665,
+        "legal": 224
+      },
+      "backhand_wide": {
+        "n": 160,
+        "legal": 39
+      }
+    },
+    "paired_vs_1.0": {
+      "gained": 12,
+      "lost": 187,
+      "transitions": {
+        "legal->short_or_net": 126,
+        "legal->no_bounce": 43,
+        "other->short_or_net": 4,
+        "miss->no_bounce": 14,
+        "no_bounce->short_or_net": 38,
+        "short_or_net->legal": 7,
+        "legal->other": 15,
+        "miss->legal": 4,
+        "miss->short_or_net": 23,
+        "no_bounce->legal": 1,
+        "short_or_net->no_bounce": 14,
+        "no_bounce->miss": 3,
+        "legal->miss": 2,
+        "wide->short_or_net": 3,
+        "short_or_net->miss": 2,
+        "legal->wide": 1,
+        "wide->no_bounce": 1
+      }
+    }
+  }
+}

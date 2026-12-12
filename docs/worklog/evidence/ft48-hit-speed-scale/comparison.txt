@@ -1,0 +1,8 @@
+scale 1.0: legal 507/1200, contacts 1008, non-legal contacts: no_bounce 234, other 4, short_or_net 259, wide 4; legal landing x median 1.96 m
+   backhand_waist_front 249/665; backhand_wide 95/160; forehand 163/375
+scale 0.9: legal 470/1200, contacts 1021, non-legal contacts: no_bounce 229, other 4, short_or_net 317, wide 1; legal landing x median 1.82 m
+   backhand_waist_front 240/665; backhand_wide 81/160; forehand 149/375
+scale 0.8: legal 332/1200, contacts 1042, non-legal contacts: no_bounce 264, other 15, short_or_net 430, wide 1; legal landing x median 1.77 m
+   backhand_waist_front 224/665; backhand_wide 39/160; forehand 69/375
+scale 0.9 vs 1.0: legal +16 -53; top changes: legal->short_or_net 34, no_bounce->short_or_net 30, legal->no_bounce 14, miss->short_or_net 12, short_or_net->no_bounce 10, short_or_net->legal 8, miss->no_bounce 8, short_or_net->miss 5
+scale 0.8 vs 1.0: legal +12 -187; top changes: legal->short_or_net 126, legal->no_bounce 43, no_bounce->short_or_net 38, miss->short_or_net 23, legal->other 15, miss->no_bounce 14, short_or_net->no_bounce 14, short_or_net->legal 7
