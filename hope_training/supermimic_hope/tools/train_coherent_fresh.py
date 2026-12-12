@@ -41,7 +41,7 @@ def main():
     # Training itself validates every array via the task constructor. Preflight uses the same loader.
     if args.check_only:
         ExpandedFlights(cfg.task.expanded_planner_sha256, cfg.task.verified_selector_sha256,
-                        cfg.task.verified_backhand_zone)
+                        cfg.task.verified_backhand_zone, cfg.task.smooth_forehands)
     if cfg.task.verified_selector_sha256:
         selector = StrokeSelector(cfg.task.verified_selector_sha256, cfg.task.verified_backhand_zone)
         if cfg.task.adaptive_teacher_sha256 and (
@@ -52,6 +52,7 @@ def main():
                    max_iterations=cfg.max_iterations, run_id=cfg.run_name,
                    git_commit=subprocess.check_output(['git','-C',str(PKG),'rev-parse','HEAD'], text=True).strip(),
                    recipe=str(recipe), recipe_sha256=file_sha(recipe),
+                   smooth_forehands=cfg.task.smooth_forehands,
                    selector_sha256=cfg.task.verified_selector_sha256,
                    adaptive_teacher_sha256=cfg.task.adaptive_teacher_sha256,
                    backhand_zone=list(cfg.task.verified_backhand_zone),

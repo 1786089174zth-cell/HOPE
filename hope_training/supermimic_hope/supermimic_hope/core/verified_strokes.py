@@ -156,15 +156,31 @@ class StrokeSelector:
     def packet_routes(self, packets, cfg):
         # Evaluate once per archive. Each radius has a central and two lateral probe commands.
         x = np.column_stack((packets[:, 6] - cfg["home_y"], packets[:, 7] + cfg["table_z"], packets[:, 14:17]))
-        result = np.zeros((len(x), len(cfg["radius_m"]), 5 if self.adaptive else 3), dtype=np.int8)
+        smooth = cfg.get("smooth_forehands", False)
+        if smooth and not self.adaptive:
+            raise ValueError("v7 requires the adaptive tree")
+        width = 7 if smooth else 5 if self.adaptive else 3
+        result = np.zeros((len(x), len(cfg["radius_m"]), width), dtype=np.int8)
         valid = (packets[:, 13] == 1) & np.isfinite(x).all(axis=1)
         x = x[valid]
         center = self.predict(x)
+        vertical, margins = [], []
+        if self.adaptive:
+            delta = np.array([0, .05, 0, 0, 0])
+            vertical = [self.predict(x-delta), self.predict(x+delta)]
+        if smooth:
+            # Two Schmitt bands evaluated against the actual tree, including its z boundaries.
+            for width in (.025, .05):
+                probes = []
+                for axis in (0, 1):
+                    delta = np.eye(5)[axis] * width
+                    probes.extend(vertical if axis == 1 and width == .05 else
+                                  (self.predict(x-delta), self.predict(x+delta)))
+                margins.append(np.all(np.stack(probes) % 2 == center % 2, axis=0))
         for j, radius in enumerate(cfg["radius_m"]):
             offset = np.array([radius, 0, 0, 0, 0])
             probes = [center, self.predict(x-offset), self.predict(x+offset)]
-            if self.adaptive:
-                vertical = np.array([0, 0.05, 0, 0, 0])
-                probes.extend((self.predict(x-vertical), self.predict(x+vertical)))
+            probes.extend(vertical)
+            probes.extend(margins)
             result[valid, j] = np.column_stack(probes)
         return result

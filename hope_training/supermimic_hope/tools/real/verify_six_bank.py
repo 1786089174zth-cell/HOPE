@@ -133,7 +133,8 @@ class Clocks:
             from entry_replica import CpuSim
             cfg.device = "cpu"
             # Refit from original full motions, independent of a previous supplement.
-            cfg.task.adaptive_teacher_sha256 = ""
+            if not cfg.task.smooth_forehands:
+                cfg.task.adaptive_teacher_sha256 = ""
             cfg.task.compact_notice_s = 0.
             cfg.task.fixed_notice_weights = ()
             sim = CpuSim(6, "cpu", contact="training", handoff=0.)
@@ -144,10 +145,13 @@ class Clocks:
         ids = torch.arange(6, device=cfg.device)
         task.reset(ids)
         task.family[:] = ids
+        if cfg.task.smooth_forehands:
+            task.notice.fill_(.50)  # verify the new path for both 3 and 5
         task.row[:] = ids
         task.has_teacher[ids] = False
         if task.selector is not None:
             # Build unadapted reference grids; the solver applies each correction exactly once.
+            saved_pairs = task.teacher_pairs[ids].clone()
             task.teacher_pairs[ids] = 0
         task.q_dq[ids] = 0.; task.q_ddq[ids] = 0.; task.waist_adapter[ids] = 0.
         task.hold.zero_(); task.causal_active.zero_(); task.direct.zero_(); task.free.zero_()
@@ -156,6 +160,8 @@ class Clocks:
         for k in range(140):
             task.k.fill_(k)
             states.append(task._reference()[0].clone())
+        if task.selector is not None:
+            task.teacher_pairs[ids] = saved_pairs
         self.state = torch.stack(states,1)
         self.base = self.state.cpu().numpy().astype(float)
         self.task, self.device, self.dt = task, cfg.device, task.dt

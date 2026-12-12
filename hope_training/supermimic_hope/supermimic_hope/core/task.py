@@ -462,6 +462,7 @@ class TaskCfg:
     face_decay_steps: int = 30000
     adaptive_teacher_sha256: str = ""
     compact_notice_s: float = 0.
+    smooth_forehands: bool = False  # v7 motion and receiver are a single training contract
     waist_overspeed: float = 0.  # signed reward weight for excess normal speed on a central backhand
     expanded_planner_sha256: str = ""  # train-only, hash of the external verified flight manifest
     ball_proximity: float = 6.0
@@ -933,6 +934,14 @@ class FourStrokeTask:
         self.hold_ref = self.clip[1, 0].clone()
         self.hold_ref[7:13] = 0.0
         self.hold_ref[13 + NJ:] = 0.0
+        if cfg.smooth_forehands:
+            if not (self.revised and self.early_prepare and cfg.verified_selector_sha256
+                    and not cfg.compact_notice_s and not cfg.retime_probability
+                    and all(cfg.minimum_lead[i] == cfg.complete_lead[i] for i in (2, 4))):
+                raise ValueError("v7 needs the original six-stroke clocks without extra compression")
+            self.original_clip = self.clip.clone()
+            self.original_ready = mixed_six.side_preparation(self.original_clip, self.hold_ref, per_stroke=True)
+            mixed_six.shape_forehands(self.clip, self.hold_ref)
         if self.revised:
             self.side_ready = mixed_six.side_preparation(self.clip, self.hold_ref, per_stroke=self.early_prepare)
         self.T = torch.tensor(cfg.minimum_lead, **f32)
@@ -987,10 +996,12 @@ class FourStrokeTask:
 
                 self.selector = StrokeSelector(cfg.verified_selector_sha256, cfg.verified_backhand_zone)
                 self.adaptive = self.selector.adaptive
+                if cfg.smooth_forehands and not self.adaptive:
+                    raise ValueError("v7 needs the adaptive receiver")
                 if self.adaptive:
                     if not self.early_prepare or not self.revised or not np.isfinite(cfg.waist_overspeed) or cfg.waist_overspeed > 0:
                         raise ValueError("v6 requires revised early preparation and a nonpositive overspeed weight")
-                    self.common_ready = self.side_ready.mean(0)
+                    self.common_ready = (self.original_ready if cfg.smooth_forehands else self.side_ready).mean(0)
                     from .causal_stream import coherent_two_packet_enabled
                     if not coherent_two_packet_enabled():
                         raise ValueError("v6 requires coherent two-packet replay")
@@ -1010,7 +1021,7 @@ class FourStrokeTask:
                 if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train":
                     from .expanded_flights import ExpandedFlights
                     expansion = ExpandedFlights(cfg.expanded_planner_sha256, cfg.verified_selector_sha256,
-                                                cfg.verified_backhand_zone)
+                                                cfg.verified_backhand_zone, cfg.smooth_forehands)
                     added = len(expansion.data["row"])
                     order = np.argsort(np.concatenate((raw, expansion.data["row"])))
                     bank, raw, family, pairs, params, train_eligible = expansion.merge_questions(
@@ -1072,9 +1083,17 @@ class FourStrokeTask:
                                      cfg.planner_first_packet_only, self.raw_bank_rows, dev, self.dt, STRIKE_FRAME,
                                      mixed_offset=self.mixed_offset, revised=self.revised, early_prepare=self.early_prepare,
                                      enrich=cfg.planner_replay_split=="train" and cfg.causal_revision_share>0,
-                                     train_eligible=train_eligible, selector=self.selector, row_families=family)
+                                     train_eligible=train_eligible, selector=self.selector, row_families=family,
+                                     smooth_forehands=cfg.smooth_forehands)
             if expansion is not None:
                 expansion.append_replays(self.causal, self.raw_bank_rows, self.dt)
+            if cfg.smooth_forehands:
+                # Tables run backwards from impact. Recover only the first public countdown,
+                # never the true notice or a later revision. Before visibility all clips are masked.
+                tables = self.causal.tables
+                ticks = torch.arange(tables.shape[1], device=dev)
+                first = torch.where(tables[:, :, 9] > 0, ticks, 0).amax(1)
+                self.first_forecast = tables[torch.arange(len(first), device=dev), first, 6] + first*self.dt
             self.causal_id = torch.zeros(N, dtype=torch.long, device=dev)
             self.causal_pose = torch.full_like(self.causal_id, -1)
             self.causal_active = torch.zeros(N, dtype=torch.bool, device=dev)
@@ -1661,6 +1680,11 @@ class FourStrokeTask:
         startup = self.hold > 0
         in_hold = startup | (k >= LAST_FRAME)
         ref = self.clip[f, frame].clone()
+        use_v7 = getattr(self.cfg, "smooth_forehands", False)
+        if use_v7:
+            from .mixed_six import use_smooth_forehand
+            lead = torch.where(self.causal_active, self.first_forecast[self.causal_id], self.notice)
+            ref = torch.where(use_smooth_forehand(lead, f)[:, None], ref, self.original_clip[f, frame])
         clip_window = getattr(self, "window_coeff", None) is not None
         direct_window = getattr(self, "direct_window", None) is not None
         fit_clip = getattr(self, "_fit_window", False)
@@ -1761,6 +1785,9 @@ class FourStrokeTask:
                     prep_id = (public[:,11].long() - 1).clamp_min(0)
                 public_frame = (STRIKE_FRAME - torch.round((true + public[:,6]) / self.dt)).long().clamp(0, LAST_FRAME)
                 prep = self.side_ready[prep_id, public_frame]
+                if use_v7:
+                    prep = torch.where(use_smooth_forehand(lead, prep_id)[:, None], prep,
+                                       self.original_ready[prep_id, public_frame])
                 if self.adaptive:
                     # An early uncertain forecast can move the arm toward a common ready pose.
                     common = self.common_ready[public_frame]

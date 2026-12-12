@@ -1,4 +1,4 @@
-"""Seeded v6 sampler and open-loop PD audit. No actor, learning or physical ball score."""
+"""Seeded v6/v7 sampler and open-loop PD audit. No actor, learning or physical ball score."""
 import argparse
 import json
 from pathlib import Path
@@ -49,6 +49,22 @@ def audit(recipe):
     task.entry.fill_(-1)
     task.jit_pos.zero_()
     task.jit_vel.zero_()
+    if cfg.task.smooth_forehands:
+        # Exercise both activation paths on the same model and the public (estimated) clock.
+        task.causal_active.fill_(True)
+        task.causal_id[:] = torch.cat([pool[:4] for pool in task.stream_teacher_pools])
+        task.causal_pose.fill_(0)
+        packets = task.causal.tables[task.causal_id]
+        first = torch.where(packets[:, :, 9] > 0, torch.arange(packets.shape[1]), 0).amax(1)
+        task.k[:] = STRIKE_FRAME - first
+        task._tape = None
+        expected = task.first_forecast[task.causal_id]
+        torch.testing.assert_close(task.tape()["obs_tts"], expected)
+        for tick in range(STRIKE_FRAME+1):
+            task.k.fill_(tick)
+            task._tape = None
+            assert torch.isfinite(task.tape()["ref"]).all()
+        report["stream_reference_frames"] = int(n*(STRIKE_FRAME+1))
     task.family[:] = ids // 4
     task.row[:] = torch.cat([pool[torch.randperm(len(pool))[:4]] for pool in task.teacher_pools])
     task.causal_active.zero_()
@@ -57,7 +73,7 @@ def audit(recipe):
     report["raw_rows"] = task.raw_bank_rows[task.row.numpy()].tolist()
     for ticks in (11, 12, 20, 30):
         task.notice.fill_(ticks*task.dt)
-        for compact in ((0., .30) if ticks <= 12 else (0.,)):
+        for compact in ((0., .30) if ticks <= 12 and not cfg.task.smooth_forehands else (0.,)):
             sim.set_state(ids, task.hold_ref.expand(n, -1))
             task.cfg.compact_notice_s = compact
             peak = torch.zeros(n)

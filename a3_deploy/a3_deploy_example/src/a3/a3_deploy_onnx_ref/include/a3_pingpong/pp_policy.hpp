@@ -2565,13 +2565,15 @@ class PpPolicy {
     if (onnx_.causal_stream()) {
       const bool active = planner_engaged_ && level_.load() == 1;
       const bool adaptive = onnx_.adaptive_strokes();
-      const bool neutral = adaptive && !causal_locked_ && tg.time_to_strike > .60 + 1e-8;
-      const bool urgent = adaptive && tg.time_to_strike <= .30 + 1e-8;
-      if (active && !causal_locked_ && !neutral) {
+      const bool smooth = onnx_.smooth_forehands();
+      const double reserve = smooth ? .04 : 0.;
+      const bool early = adaptive && tg.time_to_strike > .60 + 1e-8;
+      const bool urgent = adaptive && !smooth && tg.time_to_strike <= .30 + 1e-8;
+      if (active && !causal_locked_ && (smooth || !early)) {
         const double y = planner_frozen_pos_w_.y()-station_session_origin_w_.y();
         if (causal_pose_ < 0) causal_pose_ = onnx_.causal_pose(st.q);
         causal_locked_ = urgent || causal_immediate_ || causal_clear_count_ >= onnx_.causal_clear_packets() ||
-            tg.time_to_strike <= onnx_.causal_lock_lead(y, causal_pose_, causal_candidate_style_) + 1e-8;
+            tg.time_to_strike <= onnx_.causal_lock_lead(y, causal_pose_, causal_candidate_style_) + reserve + 1e-8;
         if (causal_locked_ && !onnx_.staged_six()) causal_style_code_ = onnx_.stroke_code(y);
         if (causal_locked_)
           std::fprintf(stderr,"[pp hand lock] tick=%llu flight=%llu side=%d tts=%.3f y=%.3f radius=%.3f\n",
@@ -2582,7 +2584,7 @@ class PpPolicy {
       if (active && onnx_.staged_six() && causal_locked_ && causal_style_code_ == 0) {
         const double y = planner_frozen_pos_w_.y() - station_session_origin_w_.y();
         if (urgent || causal_immediate_ || causal_style_clear_count_ >= onnx_.style_clear_packets() ||
-            tg.time_to_strike <= onnx_.style_switch_lead(y, causal_radius_, causal_pose_, causal_probes_) + 1e-8) {
+            tg.time_to_strike <= onnx_.style_switch_lead(y, causal_radius_, causal_pose_, causal_probes_) + reserve + 1e-8) {
           causal_style_code_ = causal_candidate_style_;
           std::fprintf(stderr, "[pp stroke lock] tick=%llu flight=%llu side=%d stroke=%d tts=%.3f y=%.3f radius=%.3f\n",
                        static_cast<unsigned long long>(tick_idx),
@@ -2591,7 +2593,7 @@ class PpPolicy {
         }
       }
       obs[76] = active ? causal_radius_ : 0.0;
-      obs[81] = neutral ? 0 : onnx_.stroke_observation(active, causal_locked_, causal_last_sign_,
+      obs[81] = (early && !causal_locked_) ? 0 : onnx_.stroke_observation(active, causal_locked_, causal_last_sign_,
                                          causal_style_code_, causal_candidate_style_);
       if (!active && !natural_recovery_active_.load() && station_session_origin_set_) {
         obs.segment<3>(103) = Vec3(station_session_origin_w_.x()+0.465, station_session_origin_w_.y()-0.5975, 1.11)-st.base_pos_w;
@@ -5813,9 +5815,17 @@ class PpPolicy {
         causal_probes_[3] = onnx_.public_stroke_code(y, z-.05, planner_frozen_vel_w_);
         causal_probes_[4] = onnx_.public_stroke_code(y, z+.05, planner_frozen_vel_w_);
         if (!causal_candidate_style_) stroke_vote_ = {};
-        if (!causal_style_code_)
+        if (!causal_style_code_) {
+          const bool smooth = onnx_.smooth_forehands();
+          const bool crossing = smooth && causal_candidate_style_ && center%2 != causal_candidate_style_%2;
+          const auto route = [&](double lateral, double height) {
+            return onnx_.public_stroke_code(lateral, height, planner_frozen_vel_w_);
+          };
           causal_probes_[0] = stroke_vote_.update(center, causal_candidate_style_, lead, y, z,
-                                                  revision, generated);
+              revision, generated, smooth,
+              !crossing || StrokeVote::clears_band(center, y, z, .025, route),
+              !crossing || StrokeVote::clears_band(center, y, z, .05, route));
+        }
         if (planner_stream_debug_ > 0)
           std::fprintf(stderr, "[pp v6] flight=%llu revision=%llu raw=%d held=%d votes=%d lead=%.4f y=%.4f z=%.4f\n",
                        static_cast<unsigned long long>(flight), static_cast<unsigned long long>(revision),

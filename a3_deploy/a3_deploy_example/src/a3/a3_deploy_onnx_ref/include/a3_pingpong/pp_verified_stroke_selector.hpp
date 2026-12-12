@@ -84,10 +84,18 @@ class VerifiedStrokeSelector {
 struct StrokeVote {
   int raw = 0, count = 0;
   unsigned long long revision = 0;
-  double source = 0., y = 0., z = 0.;
+  double source = 0., y = 0., z = 0., arm_start = 0.;
+
+  // The band surrounds the local decision boundary, including changes in height.
+  template<class Route>
+  static bool clears_band(int code, double lateral, double height, double width, Route route) {
+    return route(lateral-width, height)%2 == code%2 && route(lateral+width, height)%2 == code%2 &&
+           route(lateral, height-width)%2 == code%2 && route(lateral, height+width)%2 == code%2;
+  }
 
   int update(int next, int current, double lead, double lateral, double height,
-             unsigned long long rev, double stamp) {
+             unsigned long long rev, double stamp, bool smooth = false,
+             bool clears_narrow = true, bool clears_wide = true) {
     if (!current && lead <= .30 + 1e-8) {
       if (next == 4 && lateral >= -.475 && lateral <= .10) next = 2;
       if (next == 5 && lateral >= -.575 && lateral <= -.275) next = 1;
@@ -101,7 +109,11 @@ struct StrokeVote {
     source = stamp;
     y = lateral;
     z = height;
-    return current && current != next && count < (near ? 3 : 2) ? current : next;
+    const bool deep = smooth && current && stamp-arm_start >= .10-1e-9;
+    if (smooth && current && current%2 != next%2 && !(deep ? clears_wide : clears_narrow)) count = 0;
+    if (current && current != next && count < (near ? 3 : 2) + int(deep)) return current;
+    if (smooth && next != current) arm_start = stamp + (lead > .60 ? lead-.60 : 0.);
+    return next;
   }
 };
 

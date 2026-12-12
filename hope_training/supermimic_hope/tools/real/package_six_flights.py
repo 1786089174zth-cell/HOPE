@@ -193,7 +193,10 @@ def main():
                              "(the training recipe's verified_backhand_zone)")
     parser.add_argument("--workers", type=int, default=1, help="Parallel repacking of a complete IK run")
     parser.add_argument("--adaptive", action="store_true", help="v6 short-notice and dual-zone receiver")
+    parser.add_argument("--smooth-forehands", action="store_true", help="v7 spatial and preparation hysteresis")
     args=parser.parse_args()
+    if args.smooth_forehands:
+        args.adaptive = True
     if args.adaptive and not coherent_two_packet_enabled():
         parser.error("v6 requires coherent two-packet updates")
     zone=list(backhand_zone(args.backhand_zone))
@@ -203,6 +206,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     manifest=json.loads((runs/"flights/manifest.json").read_text())
     cfg=json.loads((six.ASSETS/"contract_v2.json").read_text())
+    cfg["smooth_forehands"] = args.smooth_forehands
     old_stream=[]
     with np.load(six.FT48) as z:
         offset=len(z["qualified"])
@@ -213,6 +217,8 @@ def main():
     sel_sha=sha(ADAPTIVE_TREE if args.adaptive else TREE)
     selector=StrokeSelector(sel_sha, zone)
     stages={k:sha(runs/k/"manifest.json") for k in ("flights","ik")}
+    if args.smooth_forehands:
+        stages["receiver"] = "smooth-v7"
     context=dict(**stages,pack=sha(Path(__file__)),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
                  timeline=sha(Path(timeline.__code__.co_filename)))
     stamp=output/"context.json"

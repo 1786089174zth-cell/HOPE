@@ -58,7 +58,8 @@ def main(argv=None):
             if meta.get("verified_stroke_nodes") != selector.metadata_nodes():
                 raise SystemExit("Bundle stroke selector differs from checkpoint")
             if selector.adaptive:
-                export_architecture = "dual_body_mlp_causal_six_v6"
+                export_architecture = ("dual_body_mlp_causal_six_v7" if task.get("smooth_forehands")
+                                       else "dual_body_mlp_causal_six_v6")
             elif selector.zone:
                 export_architecture = "dual_body_mlp_causal_six_v5"
             if meta.get("verified_stroke_backhand_zone", "") != selector.metadata_zone():

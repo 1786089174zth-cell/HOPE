@@ -56,7 +56,11 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     six = "style_cuts" in cfg
     two_stage = "style_switch_lead_s" in cfg
     # v6 routes include vertical probes. Never hold the target or clock for a style vote.
-    adaptive = routes is not None and routes.shape[-1] == 5
+    smooth = cfg.get("smooth_forehands", False)
+    if smooth and (routes is None or routes.shape[-1] != 7 or not early_prepare):
+        raise ValueError("v7 needs spatial probes and a preparation timeline")
+    adaptive = routes is not None and routes.shape[-1] in (5, 7)
+    arm_start = None
     vote, votes, last_revision, last_source = -1, 0, -1, -1.
     style_count, candidate = 0, -1
     cuts = np.asarray(cfg.get("style_cuts", []))
@@ -150,8 +154,18 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                         votes = 0
                     if candidate >= 0 and style != candidate:
                         near = np.hypot(y - packet[1], z - packet[2]) < .05
-                        if votes < (3 if near else 2):
+                        needed = 3 if near else 2
+                        if smooth:
+                            # Count only the elapsed public preparation, never time before first sight.
+                            deep = arm_start is not None and event[0] - arm_start >= .10 - 1e-9
+                            crossing = style % 2 != candidate % 2
+                            if crossing and not routes[end-1, 0, 5 + int(deep)]:
+                                votes = 0
+                            needed += int(deep)
+                        if votes < needed:
                             style = candidate
+                    if smooth and (candidate < 0 or style != candidate):
+                        arm_start = event[0] + max(0., stamp - now - .60)
                     side = 1 if style % 2 == 0 else -1
                 packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, stamp]
                 radius_bin = np.searchsorted(cfg["lead_upper_s"], stamp - now)
@@ -159,7 +173,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 packet[7], packet[9] = radius, 1
                 clear = abs(y - cfg["split_y"]) > radius
                 if routes is not None:
-                    probes = routes[end - 1, radius_bin]
+                    probes = routes[end - 1, radius_bin, :5]
                     clear = np.all(probes % 2 == style % 2)
                     if adaptive and probes[0] != style:
                         probes = np.concatenate(([style], probes[1:]))
@@ -186,8 +200,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 deadlines = cfg.get("pose_lock_lead_s")
                 deadline = deadlines[pose][style] if deadlines else cfg["style_lock_lead_s"][style]
             if adaptive:
-                deadline = max(deadline, .30)
-            if (not adaptive or packet[6] - now <= .60 + 1e-8) and (
+                deadline = deadline + .04 if smooth else max(deadline, .30)
+            if (smooth or not adaptive or packet[6] - now <= .60 + 1e-8) and (
                     immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8):
                 packet[8] = last_side
                 if six and not two_stage:
@@ -199,7 +213,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             possible = [f for f in nearby if f % 2 == candidate % 2]
             deadline = max(cfg["style_switch_lead_s"][pose][f] for f in possible)
             if adaptive:
-                deadline = max(deadline, .30)
+                deadline = deadline + .04 if smooth else max(deadline, .30)
             if immediate or style_count >= cfg["style_clear_packets"] or packet[6] - now <= deadline + 1e-8:
                 packet[10] = candidate + 1
         out[tick] = packet
@@ -208,7 +222,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
 
 class CausalBank:
     def __init__(self, split, mode, first_only, keep, device, dt, strike_frame, enrich=False, mixed_offset=None,
-                 revised=False, early_prepare=False, train_eligible=None, selector=None, row_families=None):
+                 revised=False, early_prepare=False, train_eligible=None, selector=None, row_families=None, smooth_forehands=False):
         if split not in ("train", "heldout") or mode not in ("delayed", "immediate", "late"):
             raise ValueError("Unknown causal replay split or timing mode")
         if train_eligible is not None and split != "train":
@@ -219,6 +233,7 @@ class CausalBank:
         from . import mixed_six
         mixed = mixed_offset is not None
         cfg = json.loads(contract_file(mixed_six.ASSETS if mixed else DATA, revised).read_text())
+        cfg["smooth_forehands"] = smooth_forehands
         pose_count = len(cfg.get("pose_lock_lead_s", [None]))
         pose_tables = [[] for _ in range(pose_count)]
         pose_locks = [[] for _ in range(pose_count)]

@@ -181,3 +181,49 @@ def load_bank(split, revised=False, early_prepare=False):
                 adapter[key][ix] = t[key]
             reference[ix] = True
     return bank, adapter, raw, reference, len(prof), offset
+
+
+def use_smooth_forehand(lead, family):
+    """Zero-based stroke ids. Only use the paired PD-tested first-notice windows."""
+    return (lead >= .36-1e-6) & (((family == 2) & (lead <= .64+1e-6))
+                               | ((family == 4) & (lead <= .70+1e-6)))
+
+
+def shape_forehands(clips, hold, yaw=(-.06, -.08)):
+    import torch
+    from .task import RIGHT_ARM
+    # Begin at the shoulder and elbow, then bring the waist and wrist through.
+    # Both strokes retain their original stance, balance shift, and impact.
+    _shape_joints(clips, hold, RIGHT_ARM[:4], 30, 49)
+    _shape_joints(clips, hold, (5, 8, *RIGHT_ARM[4:]), 38, 55)
+    # Keep the recorded yaw timing. A bounded pulse adds momentum without
+    # changing position, speed or acceleration at either end of the splice.
+    x = ((torch.arange(55, device=clips.device, dtype=clips.dtype)-26)/29).clamp(0, 1)
+    for f, angle in zip((2, 4), yaw):
+        clips[f, :55, 13+2] += angle*64*x**3*(1-x)**3
+        clips[f, :55, 44+2] += angle*192*x**2*(1-x)**2*(1-2*x)/(.02*29)
+
+
+def _shape_joints(clips, hold, joints, start, join):
+    """v7. Replace only the 3/5 waist and racket arm before the verified impact window."""
+    import torch
+    from .task import STRIKE_FRAME, NJ
+
+    if not 0 <= start < join <= STRIKE_FRAME - 5:
+        raise ValueError("The complete +/-100 ms impact stencil must remain unchanged")
+    pos, vel = [13+j for j in joints], [13+NJ+j for j in joints]
+    dt = .02
+    duration = (join-start)*dt
+    u = ((torch.arange(join, device=clips.device, dtype=clips.dtype)-start)/(join-start)).clamp_min(0)[:, None]
+    # Quintic Hermite from the actual ready pose, with zero initial velocity and acceleration.
+    # Match the recorded position, velocity and local acceleration at the splice.
+    for f in (2, 4):
+        q = clips[f]
+        delta = q[join, pos] - hold[pos]
+        v = q[join, vel] * duration
+        a = (q[join+1, vel] - q[join-1, vel]) * (duration**2 / (2*dt))
+        c3 = 10*delta - 4*v + .5*a
+        c4 = -15*delta + 7*v - a
+        c5 = 6*delta - 3*v + .5*a
+        q[:join, pos] = hold[pos] + u**3 * (c3 + u*(c4 + u*c5))
+        q[:join, vel] = u**2 * (3*c3 + u*(4*c4 + 5*u*c5)) / duration
