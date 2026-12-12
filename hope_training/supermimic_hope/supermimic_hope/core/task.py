@@ -448,6 +448,8 @@ class TaskCfg:
     mixed_six_revised: bool = False
     # v3 adds provisional strokes, public face/drive targets and high-forehand demonstrations.
     mixed_six_early_prepare: bool = False
+    # Relative draw weight of each six-stroke family. Empty keeps the uniform draw and its random stream.
+    mixed_six_family_weights: tuple[float, ...] = ()
     # A pinned per-question index restricts the training split to rows with any verified stroke.
     mixed_six_ik_sha256: str = ""
     verified_selector_sha256: str = ""  # v4; empty keeps historical checkpoint behavior
@@ -893,6 +895,14 @@ class FourStrokeTask:
             raise ValueError("The mixed six-stroke recipe uses FT48 source rows and native Planner replay")
         if any(len(x) != self.family_count for x in (cfg.minimum_lead,cfg.complete_lead,cfg.short_notice_probability)):
             raise ValueError("Need preparation and notice settings for each stroke")
+        self.family_weights = None
+        if cfg.mixed_six_family_weights:
+            weights = [float(w) for w in cfg.mixed_six_family_weights]
+            if not self.mixed_six or len(weights) != self.family_count:
+                raise ValueError("Family weights need the six-stroke task and one weight per stroke")
+            if not all(math.isfinite(w) and w > 0 for w in weights):
+                raise ValueError("Family weights must be positive and finite")
+            self.family_weights = torch.tensor(weights, **f32) / sum(weights)
         manifest = json.loads((assets / "manifest.json").read_text())
         if list(manifest["joint_order"]) != list(a3.JOINTS) or int(manifest["strike_frame"]) != STRIKE_FRAME:
             raise ValueError("clip manifest does not match the A3 joint order / strike frame")
@@ -1315,7 +1325,10 @@ class FourStrokeTask:
     def _new_mixed_question(self, ids):
         """Draw unchanged FT48 commands or observed native flights; pose adapters are optional."""
         n = len(ids)
-        family = self._randint(0, self.family_count - 1, n)
+        if self.family_weights is None:
+            family = self._randint(0, self.family_count - 1, n)
+        else:
+            family = torch.multinomial(self.family_weights, n, replacement=True, generator=self.gen)
         cell_draw, ball_draw = self._rand(n), self._rand(n)
         prefer_teacher = (self._rand(n) < (self.teacher_share if self.revised else .25)) & (self.cfg.planner_replay_split == "train")
         row = torch.zeros_like(family)

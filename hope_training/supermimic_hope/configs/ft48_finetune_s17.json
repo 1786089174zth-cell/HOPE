@@ -1,0 +1,20 @@
+{
+  "description": "Stage-1 fine-tune of FT48-B 100k (ft48-B-fresh-s17-100k-WTHzRo). Every other setting is read from the checkpoint's own config.",
+  "source_run": "ft48-B-fresh-s17-100k-WTHzRo",
+  "source_iteration": 100000,
+  "iterations": 30000,
+  "receiver": {
+    "HOPE_EXPERIMENT_TWO_PACKET": "1",
+    "HOPE_COHERENT_TWO_PACKET": "0",
+    "HOPE_PROVISIONAL_HOLD_PACKETS": "0"
+  },
+  "overrides": {
+    "ema_decay": 0.999,
+    "wm_refit_iterations": 200,
+    "task.causal_stream_probability": 0.5,
+    "task.causal_revision_share": 0.3,
+    "task.mixed_six_family_weights": [1.4, 0.8, 1.4, 1.2, 1.4, 0.8],
+    "task.racket_normal": 2.0,
+    "task.racket_normal_std": 0.35
+  }
+}
