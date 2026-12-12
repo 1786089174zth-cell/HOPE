@@ -1,0 +1,66 @@
+{
+  "all": {
+    "n": 158023,
+    "teacher_median": 0.18871159851551056,
+    "teacher_p75": 0.35827404260635376,
+    "teacher_p90": 3.432278871536255,
+    "clip_median": 26.111785888671875,
+    "teacher_over_20deg": 0.0
+  },
+  "selected": {
+    "n": 52014,
+    "teacher_median": 0.18238425254821777,
+    "teacher_p75": 0.4730226993560791,
+    "teacher_p90": 3.486200857162476,
+    "clip_median": 22.076244354248047,
+    "teacher_over_20deg": 0.0
+  },
+  "stand_forehand": {
+    "n": 3442,
+    "teacher_median": 0.15386924147605896,
+    "teacher_p75": 3.2877590656280518,
+    "teacher_p90": 5.721701049804688,
+    "clip_median": 11.64914321899414,
+    "teacher_over_20deg": 0.0
+  },
+  "stand_backhand": {
+    "n": 7514,
+    "teacher_median": 0.2454925775527954,
+    "teacher_p75": 2.114957869052887,
+    "teacher_p90": 5.410431003570556,
+    "clip_median": 24.42420196533203,
+    "teacher_over_20deg": 0.0
+  },
+  "stand_forehand_video": {
+    "n": 3754,
+    "teacher_median": 1.3402009010314941,
+    "teacher_p75": 3.3924604058265686,
+    "teacher_p90": 4.978557109832765,
+    "clip_median": 55.59534454345703,
+    "teacher_over_20deg": 0.0
+  },
+  "step_backhand": {
+    "n": 19058,
+    "teacher_median": 0.1153499037027359,
+    "teacher_p75": 0.17471297085285187,
+    "teacher_p90": 1.7275911092758105,
+    "clip_median": 13.565648078918457,
+    "teacher_over_20deg": 0.0
+  },
+  "stand_forehand_right_load_smooth": {
+    "n": 8651,
+    "teacher_median": 0.2357339709997177,
+    "teacher_p75": 1.9972847700119019,
+    "teacher_p90": 3.4396297931671143,
+    "clip_median": 50.688541412353516,
+    "teacher_over_20deg": 0.0
+  },
+  "stand_backhand_left_load": {
+    "n": 9595,
+    "teacher_median": 0.20558422803878784,
+    "teacher_p75": 0.3856295645236969,
+    "teacher_p90": 3.587490320205689,
+    "clip_median": 19.476055145263672,
+    "teacher_over_20deg": 0.0
+  }
+}

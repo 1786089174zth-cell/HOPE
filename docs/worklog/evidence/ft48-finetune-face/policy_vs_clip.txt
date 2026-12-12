@@ -1,0 +1,26 @@
+== C:\Users\ROG\AppData\Local\Temp\claude\s\216029373768\scratchpad\hope13ee\docs\experiments\ft48-b-100k\evidence\additional\supermimic-runs\ft48-B-fresh-s17-100k-WTHzRo\evaluations\10000\balls.csv
+stroke                                n legal% policy face  teacher   clip adapter rms
+stand_backhand                        8    0.0        60.0      0.2   24.4        24.8
+stand_forehand_video                  5    0.0        24.3      1.3   55.6        28.5
+step_backhand                        25    0.0        55.7      0.1   13.6        26.4
+stand_forehand_right_load_smooth     13    0.0        24.4      0.2   50.7        29.3
+stand_backhand_left_load              8    0.0        47.3      0.2   19.5        19.5
+all                                  60               47.3
+== C:\Users\ROG\AppData\Local\Temp\claude\s\216029373768\scratchpad\hope13ee\docs\experiments\ft48-b-100k\evidence\additional\supermimic-runs\ft48-B-fresh-s17-100k-WTHzRo\evaluations\58500\balls.csv
+stroke                                n legal% policy face  teacher   clip adapter rms
+stand_forehand                        1    0.0        50.2      0.1   11.7        12.0
+stand_backhand                        8   25.0        28.5      0.2   24.4        24.8
+stand_forehand_video                  5    0.0        25.1      1.3   55.6        28.5
+step_backhand                        25    0.0        30.8      0.1   13.6        26.4
+stand_forehand_right_load_smooth     13    0.0        28.4      0.2   50.7        29.3
+stand_backhand_left_load              8   62.5        20.3      0.2   19.5        19.5
+all                                  60               26.3
+== C:\Users\ROG\AppData\Local\Temp\claude\s\216029373768\scratchpad\hope13ee\docs\experiments\ft48-b-100k\evidence\additional\supermimic-runs\ft48-B-fresh-s17-100k-WTHzRo\evaluations\100000\balls.csv
+stroke                                n legal% policy face  teacher   clip adapter rms
+stand_forehand                        1    0.0        41.2      0.1   11.7        12.0
+stand_backhand                        8   12.5        33.2      0.2   24.4        24.8
+stand_forehand_video                  5    0.0        21.6      1.3   55.6        28.5
+step_backhand                        25    0.0        28.2      0.1   13.6        26.4
+stand_forehand_right_load_smooth     13    0.0        24.9      0.2   50.7        29.3
+stand_backhand_left_load              8   75.0        23.2      0.2   19.5        19.5
+all                                  60               26.5
