@@ -456,6 +456,13 @@ class TaskCfg:
     # (y_lo, y_hi, z_min) in public HOME y / world z: the selector's forehands there become backhands.
     # Shipped to the Runner with the tree. Empty keeps the plain tree.
     verified_backhand_zone: tuple[float, ...] = ()
+    # v6 only: five fixed-command notice caps, longest to shortest, plus a face curriculum.
+    fixed_notice_weights: tuple[float, ...] = ()
+    face_final_std: float = 0.
+    face_decay_steps: int = 30000
+    adaptive_teacher_sha256: str = ""
+    compact_notice_s: float = 0.
+    waist_overspeed: float = 0.  # signed reward weight for excess normal speed on a central backhand
     expanded_planner_sha256: str = ""  # train-only, hash of the external verified flight manifest
     ball_proximity: float = 6.0
     stroke_imitation: float = 3.0
@@ -935,6 +942,13 @@ class FourStrokeTask:
         # --- question bank ----------------------------------------------------------------
         self.mixed_offset = None
         self.selector = None
+        self.adaptive = False
+        self.face_width = cfg.racket_normal_std
+        if cfg.face_final_std:
+            if not 0 < cfg.face_final_std <= cfg.racket_normal_std or cfg.face_decay_steps <= 0:
+                raise ValueError("Invalid face curriculum")
+            # Update a device scalar in place so captured policy graphs see the annealing.
+            self.face_width = torch.tensor(cfg.racket_normal_std, **f32)
         if cfg.stroke_waist_imitation and not (self.revised and cfg.verified_selector_sha256
                                               and 0 < cfg.stroke_waist_imitation < float("inf")):
             raise ValueError("Waist imitation requires a positive finite weight and verified revised stroke teachers")
@@ -972,11 +986,27 @@ class FourStrokeTask:
                 from .verified_strokes import StrokeSelector, teacher_arrays
 
                 self.selector = StrokeSelector(cfg.verified_selector_sha256, cfg.verified_backhand_zone)
+                self.adaptive = self.selector.adaptive
+                if self.adaptive:
+                    if not self.early_prepare or not self.revised or not np.isfinite(cfg.waist_overspeed) or cfg.waist_overspeed > 0:
+                        raise ValueError("v6 requires revised early preparation and a nonpositive overspeed weight")
+                    self.common_ready = self.side_ready.mean(0)
+                    from .causal_stream import coherent_two_packet_enabled
+                    if not coherent_two_packet_enabled():
+                        raise ValueError("v6 requires coherent two-packet replay")
                 features = np.column_stack((pos[:, 1:], bank["target_velocity"]))
                 family = self.selector.predict(features).astype(np.int64)
                 # Rows whose forced backhand has no certified teacher leave the training pool.
-                rerouted = family != self.selector.predict(features, zone=False)
+                if self.adaptive:
+                    from .verified_strokes import TREE
+                    rerouted = family != StrokeSelector(mixed_six.sha(TREE)).predict(features)
+                else:
+                    rerouted = family != self.selector.predict(features, zone=False)
                 pairs, params = teacher_arrays(cfg.planner_replay_split, raw, verified)
+                if cfg.adaptive_teacher_sha256 and cfg.planner_replay_split == "train":
+                    from .verified_strokes import add_adaptive_teachers
+                    params = add_adaptive_teachers(raw, family, pairs, params, cfg.verified_selector_sha256,
+                                                   cfg.adaptive_teacher_sha256)
                 if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train":
                     from .expanded_flights import ExpandedFlights
                     expansion = ExpandedFlights(cfg.expanded_planner_sha256, cfg.verified_selector_sha256,
@@ -995,8 +1025,8 @@ class FourStrokeTask:
                     if np.any(lost & ~rerouted) or np.any(teacher & ~train_eligible):
                         raise ValueError("Public fixed-command selection lost a certified training teacher")
                     if lost.any():
-                        print(f"[backhand zone] {int(lost.sum())} of {int(rerouted.sum())} rerouted training "
-                              "questions have no certified backhand teacher and leave the pool", flush=True)
+                        print(f"[stroke routing] {int(lost.sum())} of {int(rerouted.sum())} rerouted training "
+                              "questions have no matching certified teacher and leave the pool", flush=True)
                         train_eligible = train_eligible & teacher
                 self.teacher_pairs = torch.as_tensor(pairs, device=dev)
                 self.teacher_params = torch.as_tensor(params, device=dev)
@@ -1053,6 +1083,15 @@ class FourStrokeTask:
         self.q_vin = torch.tensor(bank["incoming_velocity"][keep], **f32)  # the ball just before contact
         self.q_spin = torch.tensor(bank["incoming_spin"][keep], **f32)
         self.q_lead = torch.tensor(lead, **f32)
+        if cfg.fixed_notice_weights:
+            weights = np.asarray(cfg.fixed_notice_weights, dtype=np.float64)
+            if (not self.adaptive or weights.shape != (5,) or not np.isfinite(weights).all()
+                    or (weights < 0).any() or not np.isclose(weights.sum(), 1.)):
+                raise ValueError("Expected five normalized v6 notice weights")
+            self.notice_cdf = torch.tensor(weights.cumsum()[:-1], **f32)
+            self.notice_lower = torch.tensor([20, 16, 13, 11, 9], device=dev)
+            self.notice_span = torch.tensor([41, 4, 3, 2, 2], device=dev)
+            self.notice_mix = 0.
         self.q_dq = torch.tensor(adapter["delta_q"][keep], **f32)
         self.q_ddq = torch.tensor(adapter["delta_dq"][keep], **f32)
         self.q_family = torch.tensor(family, device=dev)
@@ -1339,6 +1378,11 @@ class FourStrokeTask:
             # forecasts. This changes sampling weights only, never the original balls or clocks.
             fraction = min(1., max(0., (iteration - 1000) / 4000))
             self.teacher_share = 1. - .5 * fraction
+            if self.cfg.fixed_notice_weights:
+                self.notice_mix = fraction
+            if self.cfg.face_final_std:
+                alpha = min(1., max(0., iteration / self.cfg.face_decay_steps))
+                self.face_width.fill_((1.-alpha)*self.cfg.racket_normal_std + alpha*self.cfg.face_final_std)
 
     def _new_mixed_question(self, ids):
         """Draw unchanged FT48 commands or observed native flights; pose adapters are optional."""
@@ -1365,8 +1409,14 @@ class FourStrokeTask:
                 trace = torch.where(prefer_teacher & (family == f), pool[(u * len(pool)).long()], trace)
         stream = self._rand(n) < self.cfg.causal_stream_probability
         row = torch.where(stream, self.causal.rows[trace], row)
-        lead = torch.where(stream, self.causal.start[trace], self.q_lead[row])
-        notice = torch.where(stream, self.causal.notice_lead[trace], self.q_lead[row])
+        fixed = self.q_lead[row]
+        if self.cfg.fixed_notice_weights and self.cfg.planner_replay_split == "train":
+            # Delay a fixed announcement only. Never disclose an unavailable future prediction.
+            bucket = torch.searchsorted(self.notice_cdf, self._rand(n), right=True)
+            ticks = self.notice_lower[bucket] + (self._rand(n) * self.notice_span[bucket]).long()
+            fixed = torch.where(self._rand(n) < self.notice_mix, torch.minimum(fixed, ticks*self.dt), fixed)
+        lead = torch.where(stream, self.causal.start[trace], fixed)
+        notice = torch.where(stream, self.causal.notice_lead[trace], fixed)
         self.causal_id[ids], self.causal_active[ids] = trace, stream
         self.causal_pose[ids] = -1
         self.family[ids], self.row[ids], self.notice[ids] = family, row, lead
@@ -1661,6 +1711,21 @@ class FourStrokeTask:
         if getattr(self, "revised", False):
             ref[:, 13 + self.waist_joints] += a[:, None] * waist
             ref[:, 13 + NJ + self.waist_joints] += da[:, None] * waist
+        if getattr(self, "adaptive", False) and self.cfg.compact_notice_s:
+            # Fixed, short shots 4/5 only. Ease in from ready rather than jump to a preloaded
+            # shoulder. Preserve the certified impact and its final 60 ms exactly.
+            short = (~self.causal_active & ((f == 3) | (f == 4)) &
+                     (self.notice <= self.cfg.compact_notice_s) & (true > .06))
+            span = (self.notice - .06).clamp_min(self.dt)
+            x = ((self.notice - true) / span).clamp(0., 1.)
+            mix = (x.square() * (3 - 2*x))[:, None]
+            rate_mix = (6*x*(1-x) / span)[:, None]
+            joints = self.stroke_joints
+            angle = ref[:, 13+joints]
+            speed = ref[:, 13+NJ+joints]
+            rest = self.hold_ref[13+joints]
+            ref[:, 13+joints] = torch.where(short[:,None], torch.lerp(rest, angle, mix), angle)
+            ref[:, 13+NJ+joints] = torch.where(short[:,None], mix*speed + rate_mix*(angle-rest), speed)
         if getattr(self, "window_coeff", None) is not None:
             from .stroke_window import basis
             coeff = self.window_coeff[self.window_index[row.clamp_max(self.bank_rows - 1)]]
@@ -1696,6 +1761,11 @@ class FourStrokeTask:
                     prep_id = (public[:,11].long() - 1).clamp_min(0)
                 public_frame = (STRIKE_FRAME - torch.round((true + public[:,6]) / self.dt)).long().clamp(0, LAST_FRAME)
                 prep = self.side_ready[prep_id, public_frame]
+                if self.adaptive:
+                    # An early uncertain forecast can move the arm toward a common ready pose.
+                    common = self.common_ready[public_frame]
+                    neutral = (public[:,8] == 0) & (true + public[:,6] > .60 + 1e-8)
+                    prep = torch.where(neutral[:,None], common, prep)
                 ref = torch.where(pending[:,None], prep, ref)
         ref = torch.where(in_hold[:, None], self.hold_ref[None], ref)
         return ref, tts, in_hold, startup
@@ -1980,6 +2050,9 @@ class FourStrokeTask:
                             pending = active & visible & (style == 0)
                             # -1..-6 provisional, -7..-12 hand fixed, +1..+6 stroke fixed.
                             hand_code = -public[:,11] - self.family_count * locked.float()
+                            if self.adaptive:
+                                neutral = ~locked & (self._tape["obs_tts"] > .60 + 1e-8)
+                                hand_code = torch.where(neutral, 0., hand_code)
                             chosen = torch.where(pending, public[:,11], style).long()
                             self._tape["public_face_sign"] = torch.where(chosen % 2 == 1, 1., -1.)
                         self._tape.update(hand_locked=torch.where(pending, hand_code, self._tape["hand_locked"]),
@@ -2240,7 +2313,7 @@ class FourStrokeTask:
         terms["racket_blade"] = cfg.racket_blade * gate * torch.exp(-(rpos - path).square().sum(-1) / cfg.racket_blade_std ** 2)
         terms["racket_velocity"] = cfg.racket_velocity * gate * k(
             (rvel - tvel).square().sum(-1), cfg.racket_velocity_std, cfg.racket_velocity_fine_std)
-        terms["racket_normal"] = cfg.racket_normal * gate * k(2 * (1 - cos), cfg.racket_normal_std, cfg.racket_normal_fine_std)
+        terms["racket_normal"] = cfg.racket_normal * gate * k(2 * (1 - cos), self.face_width, cfg.racket_normal_fine_std)
         terms["racket_drive"] = cfg.racket_drive * gate * (
             (rvel * tnormal).sum(-1) / (tvel.norm(dim=-1) + 1e-6)).clamp(0.0, 1.0)
         if self.revised:
@@ -2249,6 +2322,13 @@ class FourStrokeTask:
             proximity = 1 / (1 + distance2 / .12**2)
             for term in ("racket_velocity", "racket_normal", "racket_drive"):
                 terms[term] = terms[term] * proximity
+        if self.adaptive and cfg.waist_overspeed:
+            # Match the requested impact speed. Do not slow fast, correctly tracked returns.
+            y, z = tape["obs_tpos"][:, 1:3].unbind(-1)
+            waist = (y.abs() <= .15) & (z >= .90) & (z < 1.15) & (tape["public_face_sign"] < 0)
+            excess = ((rvel - tvel) * tnormal).sum(-1) - .30
+            terms["waist_overspeed"] = (cfg.waist_overspeed * gate * proximity * waist
+                                        * excess.clamp(0., 1.).square())
         direct = tape["direct"]  # extra-bank questions: three terms of their own (see TaskCfg.direct_arm)
         posed = direct * (1 - tape["swing"]) if "swing" in tape else direct  # the pose terms: not while a free stroke swings
         arm_err = (q[:, self.stroke_joints] - ref[:, 13 + self.stroke_joints]).square().mean(-1)
@@ -2336,6 +2416,8 @@ class FourStrokeTask:
         face_rate = torch.cross(bodies[2][:, self.wrist], rnormal, dim=-1).norm(dim=-1)  # rad/s: how fast the face direction turns
         if cfg.racket_steady > 0:
             near = ((tts.abs() <= cfg.racket_steady_window_s + 1e-6) & (tape["in_hold"] < 0.5)).float()
+            if self.adaptive:
+                near = near * tape["goal_visible"] * proximity
             share = torch.where((tape["family"] == 3) if self.mixed_six else (tape["family"] >= 2), cfg.racket_steady_step, 1.0)
             terms["racket_steady"] = cfg.racket_steady * share * near * torch.exp(-face_rate.square() / cfg.racket_steady_std ** 2)
         depth = self.table_depth(bodies, cfg.table_clearance, soft=True, edge=edge)

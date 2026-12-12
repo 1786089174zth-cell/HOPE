@@ -55,6 +55,9 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     """
     six = "style_cuts" in cfg
     two_stage = "style_switch_lead_s" in cfg
+    # v6 routes include vertical probes. Never hold the target or clock for a style vote.
+    adaptive = routes is not None and routes.shape[-1] == 5
+    vote, votes, last_revision, last_source = -1, 0, -1, -1.
     style_count, candidate = 0, -1
     cuts = np.asarray(cfg.get("style_cuts", []))
     if early_prepare and not two_stage:
@@ -131,6 +134,25 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 pending = None
             if supported and packet[8] in (0, side):
                 stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] else event[4]
+                if adaptive and not packet[10]:
+                    revision = end if revision_ids is None else int(revision_ids[end - 1])
+                    if candidate < 0 and stamp - now <= .30 + 1e-8:
+                        # Late first sighting: avoid a step or a full right load in the central reach.
+                        if style == 3 and -.475 <= y <= .10:
+                            style = 1
+                        elif style == 4 and -.575 <= y <= -.275:
+                            style = 0
+                    repeated = (style == vote and revision == last_revision + 1
+                                and 0 < event[0] - last_source <= .060 + 1e-9)
+                    votes = votes + 1 if repeated else 1
+                    vote, last_revision, last_source = style, revision, event[0]
+                    if invalid_after is not None and invalid_after[end - 1]:
+                        votes = 0
+                    if candidate >= 0 and style != candidate:
+                        near = np.hypot(y - packet[1], z - packet[2]) < .05
+                        if votes < (3 if near else 2):
+                            style = candidate
+                    side = 1 if style % 2 == 0 else -1
                 packet[:7] = [cfg["plane_x"], y, z, vx, vy, vz, stamp]
                 radius_bin = np.searchsorted(cfg["lead_upper_s"], stamp - now)
                 radius = cfg["radius_m"][radius_bin]
@@ -139,6 +161,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 if routes is not None:
                     probes = routes[end - 1, radius_bin]
                     clear = np.all(probes % 2 == style % 2)
+                    if adaptive and probes[0] != style:
+                        probes = np.concatenate(([style], probes[1:]))
                 confident = ((confident if side == last_side else 0) + 1) if clear else 0
                 last_side = side
                 if two_stage:
@@ -161,7 +185,10 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 style = candidate if routes is not None else cfg["style_lanes"][np.searchsorted(cfg["style_cuts"], y)]
                 deadlines = cfg.get("pose_lock_lead_s")
                 deadline = deadlines[pose][style] if deadlines else cfg["style_lock_lead_s"][style]
-            if immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8:
+            if adaptive:
+                deadline = max(deadline, .30)
+            if (not adaptive or packet[6] - now <= .60 + 1e-8) and (
+                    immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8):
                 packet[8] = last_side
                 if six and not two_stage:
                     packet[10] = style + 1
@@ -171,6 +198,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             nearby = cfg["style_lanes"][lo:hi+1] if routes is None else probes
             possible = [f for f in nearby if f % 2 == candidate % 2]
             deadline = max(cfg["style_switch_lead_s"][pose][f] for f in possible)
+            if adaptive:
+                deadline = max(deadline, .30)
             if immediate or style_count >= cfg["style_clear_packets"] or packet[6] - now <= deadline + 1e-8:
                 packet[10] = candidate + 1
         out[tick] = packet

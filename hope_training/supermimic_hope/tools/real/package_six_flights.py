@@ -14,7 +14,7 @@ from supermimic_hope.core import mixed_six as six
 from supermimic_hope.core.causal_stream import (
     FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled, replay_revision_info, timeline,
 )
-from supermimic_hope.core.verified_strokes import StrokeSelector, TREE, backhand_zone
+from supermimic_hope.core.verified_strokes import StrokeSelector, TREE, ADAPTIVE_TREE, backhand_zone
 from supermimic_hope.core.task import STRIKE_FRAME
 from supermimic_hope.core.expanded_flights import file_sha as sha
 from expand_six_flights import save_shard
@@ -159,6 +159,31 @@ def write_bank(shards, destination, stages, selector_sha, zone=()):
     print("complete", totals, "manifest sha256", sha(destination/"manifest.json"), flush=True)
 
 
+def _init_worker(runs, output, digest, zone, cfg, old_stream, offset):
+    global _inputs
+    _inputs = runs, output, StrokeSelector(digest, zone), zone, cfg, old_stream, offset
+
+
+def _worker(number):
+    runs, output, selector, zone, cfg, old_stream, offset = _inputs
+    flight = runs / "flights" / f"flight-{number:05d}.npz"
+    ik = runs / "ik" / f"ik-{number:05d}.npz"
+    dest = output / f"pack-{number:05d}.npz"
+    fs, ks = sha(flight), sha(ik)
+    if dest.exists():
+        with np.load(dest) as z:
+            if str(z["flight_sha"]) != fs or str(z["ik_sha"]) != ks or shard_zone(z) != zone:
+                raise ValueError(f"Package inputs changed: {dest}")
+        return dest
+    with np.load(flight) as z, np.load(ik) as k:
+        if str(k["flight_sha"]) != fs:
+            raise ValueError(f"IK input differs: {ik}")
+        part = pack(z, k, selector, cfg, old_stream, offset)
+    save_shard(dest, **part, backhand_zone=np.array(zone, np.float64),
+               flight_sha=np.array(fs), ik_sha=np.array(ks))
+    return dest
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
@@ -166,7 +191,11 @@ def main():
     parser.add_argument("--backhand-zone", type=float, nargs=3, default=[], metavar=("Y_LO", "Y_HI", "Z_MIN"),
                         help="Force the selector's forehands to backhands in this public HOME y / world z zone "
                              "(the training recipe's verified_backhand_zone)")
+    parser.add_argument("--workers", type=int, default=1, help="Parallel repacking of a complete IK run")
+    parser.add_argument("--adaptive", action="store_true", help="v6 short-notice and dual-zone receiver")
     args=parser.parse_args()
+    if args.adaptive and not coherent_two_packet_enabled():
+        parser.error("v6 requires coherent two-packet updates")
     zone=list(backhand_zone(args.backhand_zone))
     runs=args.run
     destination = args.output or runs
@@ -181,7 +210,7 @@ def main():
         with six.flight_archive(group) as z:
             old_stream.extend(z["rows"][z["match"]]+offset)
     old_stream=np.unique(old_stream)
-    sel_sha=sha(TREE)
+    sel_sha=sha(ADAPTIVE_TREE if args.adaptive else TREE)
     selector=StrokeSelector(sel_sha, zone)
     stages={k:sha(runs/k/"manifest.json") for k in ("flights","ik")}
     context=dict(**stages,pack=sha(Path(__file__)),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
@@ -191,11 +220,24 @@ def main():
         context["coherent_two_packet"] = True
     if zone:
         context["backhand_zone"] = zone
+    if args.adaptive and not stamp.exists() and any(output.glob("pack-*.npz")):
+        raise ValueError("Cannot reuse unversioned shards with the v6 receiver")
     if stamp.exists() and json.loads(stamp.read_text())!=context:
         raise ValueError("Packing context changed")
     stamp.write_text(json.dumps(context,indent=2))
     shards=[]
-    for number in range((manifest["candidates"]+manifest["chunk"]-1)//manifest["chunk"]):
+    count = (manifest["candidates"]+manifest["chunk"]-1)//manifest["chunk"]
+    if args.workers > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(args.workers, initializer=_init_worker,
+                                 initargs=(runs, output, sel_sha, zone, cfg, old_stream, offset)) as pool:
+            for n, path in enumerate(pool.map(_worker, range(count)), 1):
+                shards.append(path)
+                if n % 40 == 0:
+                    print(n, "/", count, flush=True)
+        assemble(shards,destination/"bank",stages,sel_sha,zone)
+        return
+    for number in range(count):
         flight=runs/"flights"/f"flight-{number:05d}.npz"
         ik=runs/"ik"/f"ik-{number:05d}.npz"
         while not ik.exists():

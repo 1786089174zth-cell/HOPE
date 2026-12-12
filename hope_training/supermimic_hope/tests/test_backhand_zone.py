@@ -113,7 +113,8 @@ int main(int argc, char** argv) {
   std::fclose(f);
   a3_pingpong::VerifiedStrokeSelector s;
   s.load(nodes);
-  if (argc > 3) s.load_backhand_zone(std::vector<double>(zone, zone + 3));
+  if (argc > 3 && argv[3][0] == 'v') s.set_adaptive(true);
+  else if (argc > 3) s.load_backhand_zone(std::vector<double>(zone, zone + 3));
   std::FILE* out = std::fopen(argv[2], "wb");
   for (long i = 0; i < m; ++i) {
     const int c = s.code(x[5*i], x[5*i+1], x[5*i+2], x[5*i+3], x[5*i+4]);
@@ -125,10 +126,12 @@ int main(int argc, char** argv) {
 
 
 @pytest.mark.skipif(shutil.which("g++") is None, reason="needs a C++ compiler")
-@pytest.mark.parametrize("zoned", [False, True])
+@pytest.mark.parametrize("zoned", [False, True, "v6"])
 def test_runner_selector_matches_training(tmp_path, zoned):
     plain, zone_selector = selectors()
     selector = zone_selector if zoned else plain
+    if zoned == "v6":
+        selector = verified_strokes.StrokeSelector(mixed_six.sha(verified_strokes.ADAPTIVE_TREE))
     # The Runner receives the values that the ONNX metadata strings carry.
     nodes = np.array(selector.metadata_nodes().split(","), dtype=np.float64)
     zone = np.array(zone_selector.metadata_zone().split(","), dtype=np.float64)
@@ -141,5 +144,51 @@ def test_runner_selector_matches_training(tmp_path, zoned):
         zone.tofile(f)
         nodes.tofile(f)
         x.astype(np.float64).tofile(f)
-    subprocess.run([str(binary), str(data), str(result)] + (["zone"] if zoned else []), check=True)
+    subprocess.run([str(binary), str(data), str(result)] + (["v6" if zoned == "v6" else "zone"] if zoned else []), check=True)
     np.testing.assert_array_equal(np.fromfile(result, np.int32), selector.predict(x) + 1)
+
+
+def test_adaptive_boundaries():
+    selector = verified_strokes.StrokeSelector(mixed_six.sha(verified_strokes.ADAPTIVE_TREE))
+    x = public_commands()
+    high, low = verified_strokes.preferred_zones(x)
+    family = selector.predict(x)
+    assert high.any() and low.any()
+    assert (family[high] % 2 == 1).all()
+    assert (family[low] % 2 == 0).all()
+    with pytest.raises(ValueError):
+        verified_strokes.StrokeSelector(mixed_six.sha(verified_strokes.ADAPTIVE_TREE), ZONE)
+
+
+def adaptive_timeline(codes, deadline, gap=False):
+    cfg = json.loads((mixed_six.ASSETS / "contract_v2.json").read_text())
+    events = np.zeros((len(codes), 17))
+    events[:, 0] = np.arange(len(codes)) * .02
+    events[:, 4] = deadline
+    events[:, 6] = cfg["home_y"] - .41
+    events[:, 7] = 1.15 - cfg["table_z"] + .001*np.arange(len(codes))
+    events[:, 14] = 1.7
+    routes = np.tile(np.array(codes)[:, None, None] - 1, (1, len(cfg["radius_m"]), 5))
+    routes[:, :, -1] = 1  # vertical ambiguity
+    ids = np.arange(len(codes)) + 1
+    if gap:
+        ids[-1] += 1
+    return timeline(events, cfg, ticks=65, early_prepare=True, routes=routes, revision_ids=ids)
+
+
+def test_adaptive_holds_stroke_but_updates_point_and_resets_on_gap():
+    codes = [1, 2, 1, 2, 2, 2]
+    seq = adaptive_timeline(codes, .95)
+    assert seq[2:8, 11].tolist() == [1, 1, 1, 1, 1, 2]
+    assert np.all(np.diff(seq[2:8, 2]) > 0)
+    assert (seq[2:8, 8] == 0).all()
+    assert adaptive_timeline(codes, .95, gap=True)[7, 11] == 1
+    assert seq[-1, 10] == 2
+
+
+@pytest.mark.parametrize("start,expected", [(4, 2), (5, 1), (3, 3), (6, 6)])
+def test_adaptive_late_first_packet_commits_immediately(start, expected):
+    seq = adaptive_timeline([start], .28)
+    assert seq[1, 9] == 0
+    assert seq[2, 10] == expected
+    assert (seq[2:, 10] == expected).all()

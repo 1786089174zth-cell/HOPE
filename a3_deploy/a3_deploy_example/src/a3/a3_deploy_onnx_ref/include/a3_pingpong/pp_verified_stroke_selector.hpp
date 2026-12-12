@@ -41,6 +41,8 @@ class VerifiedStrokeSelector {
     zone_mirror_ = static_cast<float>(2.0 * zone[1]);
   }
 
+  void set_adaptive(bool active) { adaptive_ = active; }
+  bool adaptive() const { return adaptive_; }
   bool enabled() const { return !nodes_.empty(); }
   bool backhand_zone() const { return zone_; }
 
@@ -48,6 +50,10 @@ class VerifiedStrokeSelector {
     std::array<float, 5> x = {static_cast<float>(y), static_cast<float>(z),
         static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vz)};
     int family = leaf(x);
+    if (adaptive_) {
+      if (x[0] >= -.475f && x[0] < -.075f && x[1] >= 1.15f && family % 2 == 0) return 2;
+      if (x[0] >= -.575f && x[0] < -.375f && x[1] < 1.15f && family % 2 == 1) return 1;
+    }
     if (zone_ && family % 2 == 0 && x[0] >= zone_lo_ && x[0] <= zone_hi_ && x[1] >= zone_z_) {
       x[0] = zone_mirror_ - x[0];
       family = leaf(x);
@@ -68,8 +74,35 @@ class VerifiedStrokeSelector {
 
   struct Node { int feature; double cut; int right; };
   std::vector<Node> nodes_;
+  bool adaptive_ = false;
   bool zone_ = false;
   float zone_lo_ = 0.f, zone_hi_ = 0.f, zone_z_ = 0.f, zone_mirror_ = 0.f;
+};
+
+// Per-flight state, mirrored by causal_stream.timeline. Codes are one based.
+// Filter only the provisional stroke. Position, speed and time still follow fresh packets.
+struct StrokeVote {
+  int raw = 0, count = 0;
+  unsigned long long revision = 0;
+  double source = 0., y = 0., z = 0.;
+
+  int update(int next, int current, double lead, double lateral, double height,
+             unsigned long long rev, double stamp) {
+    if (!current && lead <= .30 + 1e-8) {
+      if (next == 4 && lateral >= -.475 && lateral <= .10) next = 2;
+      if (next == 5 && lateral >= -.575 && lateral <= -.275) next = 1;
+    }
+    const bool repeat = next == raw && rev == revision + 1 &&
+                        stamp > source && stamp - source <= .060 + 1e-9;
+    count = repeat ? count + 1 : 1;
+    const bool near = std::hypot(lateral-y, height-z) < .05;
+    raw = next;
+    revision = rev;
+    source = stamp;
+    y = lateral;
+    z = height;
+    return current && current != next && count < (near ? 3 : 2) ? current : next;
+  }
 };
 
 }  // namespace a3_pingpong

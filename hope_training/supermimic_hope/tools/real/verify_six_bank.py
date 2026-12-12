@@ -125,17 +125,30 @@ def compile_native(path):
     return importlib.import_module("six_ik_native")
 
 class Clocks:
-    def __init__(self, config, native, threads):
+    def __init__(self, config, native, threads, *, cpu=False):
         cfg = from_dict(TrainCfg, json.loads(config.read_text()))
         if not (cfg.task.mixed_six_revised and cfg.task.mixed_six_early_prepare and cfg.task.retime_probability==0):
             raise ValueError("The verifier needs the six-stroke v3 reference clock")
-        sim = WarpSim(6, cfg.device, cfg.sim, seed=17)
+        if cpu:
+            from entry_replica import CpuSim
+            cfg.device = "cpu"
+            # Refit from original full motions, independent of a previous supplement.
+            cfg.task.adaptive_teacher_sha256 = ""
+            cfg.task.compact_notice_s = 0.
+            cfg.task.fixed_notice_weights = ()
+            sim = CpuSim(6, "cpu", contact="training", handoff=0.)
+            sim.cfg = cfg.sim
+        else:
+            sim = WarpSim(6, cfg.device, cfg.sim, seed=17)
         task = FourStrokeTask(sim, cfg.task, seed=17)
         ids = torch.arange(6, device=cfg.device)
         task.reset(ids)
         task.family[:] = ids
         task.row[:] = ids
         task.has_teacher[ids] = False
+        if task.selector is not None:
+            # Build unadapted reference grids; the solver applies each correction exactly once.
+            task.teacher_pairs[ids] = 0
         task.q_dq[ids] = 0.; task.q_ddq[ids] = 0.; task.waist_adapter[ids] = 0.
         task.hold.zero_(); task.causal_active.zero_(); task.direct.zero_(); task.free.zero_()
         task.entry.fill_(-1); task.jit_pos.zero_(); task.jit_vel.zero_()

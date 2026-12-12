@@ -17,6 +17,16 @@ DIGESTS = {
 TREE = mixed_six.ASSETS / "verified_stroke_tree.npz"
 
 
+ADAPTIVE_TREE = mixed_six.ASSETS / "adaptive_stroke_tree.npz"
+
+
+def preferred_zones(x):
+    """v6: HOME-relative lateral position, absolute world height, float32 boundaries."""
+    y, z = x[:, 0], x[:, 1]
+    return ((y >= -.475) & (y < -.075) & (z >= 1.15),
+            (y >= -.575) & (y < -.375) & (z < 1.15))
+
+
 def teacher_file(split):
     """One verified atomic cache entry per split; training never reads held-out teachers."""
     name = f"E10--{split}_verified.npz"
@@ -74,12 +84,33 @@ def backhand_zone(values):
     return zone
 
 
+def add_adaptive_teachers(rows, family, pairs, params, selector_digest, digest):
+    """Merge only missing TRAIN pairs matching the recipe's public selector."""
+    path = mixed_six.ASSETS / "adaptive_teachers.npz"
+    if mixed_six.sha(path) != digest:
+        raise ValueError("Adaptive teacher checksum mismatch")
+    with np.load(path, allow_pickle=False) as data:
+        raw, stroke, extra = data["raw"], data["family"], data["params"]
+        idx = np.searchsorted(rows, raw)
+        if (str(data["selector"]) != selector_digest or len(np.unique(raw)) != len(raw)
+                or np.any(idx >= len(rows)) or not np.array_equal(rows[idx], raw)
+                or not np.array_equal(family[idx], stroke) or pairs[idx, stroke].any()
+                or extra.shape != (len(idx), 17) or not np.isfinite(extra).all()):
+            raise ValueError("Adaptive teacher identity or shape mismatch")
+        pairs[idx, stroke] = len(params) + np.arange(len(idx))
+        return np.concatenate((params, extra))
+
+
 class StrokeSelector:
     """Preorder tree on public HOME y, world z and requested world vx, vy, vz."""
     def __init__(self, expected_digest, zone=()):
-        if mixed_six.sha(TREE) != expected_digest:
+        self.adaptive = mixed_six.sha(TREE) != expected_digest
+        source = ADAPTIVE_TREE if self.adaptive else TREE
+        if self.adaptive and zone:
+            raise ValueError("v6 zones cannot be stacked with v5")
+        if not source.exists() or mixed_six.sha(source) != expected_digest:
             raise ValueError("Public stroke selector differs from the checkpoint")
-        with np.load(TREE, allow_pickle=False) as model:
+        with np.load(source, allow_pickle=False) as model:
             self.nodes = model["nodes"]
         self.feature = self.nodes[:, 0].astype(np.int32)
         self.cut = self.nodes[:, 1]
@@ -97,6 +128,10 @@ class StrokeSelector:
         if x.ndim != 2 or x.shape[1] != 5 or not np.isfinite(x).all():
             raise ValueError("Expected finite public y, z and three target velocity components")
         family = self._tree(x)
+        if self.adaptive and zone:
+            high, low = preferred_zones(x)
+            family[high & (family % 2 == 0)] = 1
+            family[low & (family % 2 == 1)] = 0
         if zone and self.zone:
             # Float32 throughout, exactly as VerifiedStrokeSelector::code in the Runner.
             lo, hi, z_min = (np.float32(v) for v in self.zone)
@@ -121,11 +156,15 @@ class StrokeSelector:
     def packet_routes(self, packets, cfg):
         # Evaluate once per archive. Each radius has a central and two lateral probe commands.
         x = np.column_stack((packets[:, 6] - cfg["home_y"], packets[:, 7] + cfg["table_z"], packets[:, 14:17]))
-        result = np.zeros((len(x), len(cfg["radius_m"]), 3), dtype=np.int8)
+        result = np.zeros((len(x), len(cfg["radius_m"]), 5 if self.adaptive else 3), dtype=np.int8)
         valid = (packets[:, 13] == 1) & np.isfinite(x).all(axis=1)
         x = x[valid]
         center = self.predict(x)
         for j, radius in enumerate(cfg["radius_m"]):
             offset = np.array([radius, 0, 0, 0, 0])
-            result[valid, j] = np.column_stack((center, self.predict(x-offset), self.predict(x+offset)))
+            probes = [center, self.predict(x-offset), self.predict(x+offset)]
+            if self.adaptive:
+                vertical = np.array([0, 0.05, 0, 0, 0])
+                probes.extend((self.predict(x-vertical), self.predict(x+vertical)))
+            result[valid, j] = np.column_stack(probes)
         return result

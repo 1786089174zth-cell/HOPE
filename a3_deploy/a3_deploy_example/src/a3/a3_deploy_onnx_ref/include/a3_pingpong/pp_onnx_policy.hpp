@@ -91,7 +91,8 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    if (architecture == "dual_body_mlp_causal_six_v4" || architecture == "dual_body_mlp_causal_six_v5")
+    stroke_selector_.set_adaptive(architecture == "dual_body_mlp_causal_six_v6");
+    if (adaptive_strokes() || architecture == "dual_body_mlp_causal_six_v4" || architecture == "dual_body_mlp_causal_six_v5")
       stroke_selector_.load(ToVec(LookupMeta(md, alloc, "verified_stroke_nodes")));
     // v5 = v4 with a forced-backhand zone; the zone is part of the trained stroke choice, never optional.
     if (architecture == "dual_body_mlp_causal_six_v5") {
@@ -3505,6 +3506,7 @@ class PpOnnxPolicy {
   double causal_split() const { return causal_bounds_[1]; }
   int causal_clear_packets() const { return causal_clear_; }
   bool mixed_six() const { return mixed_six_; }
+  bool adaptive_strokes() const { return stroke_selector_.adaptive(); }
   bool verified_strokes() const { return stroke_selector_.enabled(); }
   int public_stroke_code(double y, double z, const Eigen::Vector3d& vel) const {
     return verified_strokes() ? stroke_selector_.code(y, z, vel.x(), vel.y(), vel.z()) : stroke_code(y);
@@ -3522,7 +3524,7 @@ class PpOnnxPolicy {
   bool style_clear(double y, double radius) const {
     return (style_cuts_.array() - y).abs().minCoeff() > radius;
   }
-  double style_switch_lead(double y, double radius, int pose, const std::array<int, 3>& probes) const {
+  double style_switch_lead(double y, double radius, int pose, const std::array<int, 5>& probes) const {
     if (verified_strokes()) {
       double lead = 0.;
       for (const int code : probes)

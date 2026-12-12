@@ -12,7 +12,8 @@ import train  # establishes the same dependency paths as train.py
 from evaluate import from_dict
 from supermimic_hope.core.expanded_flights import ExpandedFlights, file_sha
 from supermimic_hope.core.trainer import TrainCfg, Trainer
-from supermimic_hope.core.verified_strokes import teacher_file
+from supermimic_hope.core.verified_strokes import StrokeSelector, teacher_file
+from supermimic_hope.core.mixed_six import ASSETS
 
 RECIPE = PKG / 'configs/ft48_coherent_fresh_s17.json'
 
@@ -41,11 +42,18 @@ def main():
     if args.check_only:
         ExpandedFlights(cfg.task.expanded_planner_sha256, cfg.task.verified_selector_sha256,
                         cfg.task.verified_backhand_zone)
+    if cfg.task.verified_selector_sha256:
+        selector = StrokeSelector(cfg.task.verified_selector_sha256, cfg.task.verified_backhand_zone)
+        if cfg.task.adaptive_teacher_sha256 and (
+                not selector.adaptive or file_sha(ASSETS / 'adaptive_teachers.npz') != cfg.task.adaptive_teacher_sha256):
+            raise ValueError('Adaptive teacher checksum or selector mismatch')
     teacher = teacher_file('train')
     receipt = dict(start_iteration=0, resume=cfg.resume, seed=cfg.seed, environments=cfg.num_envs,
                    max_iterations=cfg.max_iterations, run_id=cfg.run_name,
                    git_commit=subprocess.check_output(['git','-C',str(PKG),'rev-parse','HEAD'], text=True).strip(),
                    recipe=str(recipe), recipe_sha256=file_sha(recipe),
+                   selector_sha256=cfg.task.verified_selector_sha256,
+                   adaptive_teacher_sha256=cfg.task.adaptive_teacher_sha256,
                    backhand_zone=list(cfg.task.verified_backhand_zone),
                    manifest_sha256=cfg.task.expanded_planner_sha256,
                    training_teacher=str(teacher), waist=cfg.task.stroke_waist_imitation,
