@@ -2,6 +2,8 @@
 
 分支 `fix/provisional-stroke-hysteresis`，基线 `7e4e443415f9858e125f8f64d3d7120521889c81`（`experiment/ft48-coherent-from-zero`，已含两包确认接收端，默认关闭）。训练和部署的接收逻辑与 FT48-B 100k 的训练提交 `a7556988` 一致，只多了几个默认关闭的开关。
 
+提交：`3bb107ef51b765e2e233aaafd35ad03e9ca67f3c`（代码、测试、证据脚本），以及随后只记录本提交号的文档提交。
+
 ## 问题与决定
 
 FT48-B 100k 的题 948782 首次可见后 260 ms 内，actor 看到的临时动作编码依次为 −1、−2、−1、−6、−1、−2、−8，最后才锁成反手（`docs/experiments/ft48-b-100k/evidence/switch-100000/948782-events.csv`）。原因是 `causal_stream.timeline()` 每接受一个包都把第 11 列改成最新落点所在的动作；Runner 的 `obs[81]` 同样每包更新。六种动作的分界只相隔 0.14–0.16 m，而提前 0.4 s 以上的预测半径为 0.12–0.17 m。
