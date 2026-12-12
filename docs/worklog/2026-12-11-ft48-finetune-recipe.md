@@ -63,4 +63,4 @@ python tools/finetune_six.py <ft48-B-fresh-s17-100k-WTHzRo>/model_100000.pt \
 - 没有在 GPU 上构造 Trainer，没有加载 100k，也没有跑任何训练迭代。第一次启动时要确认日志里迭代从 100,001 开始，并检查前几百轮的奖励和 SuperGate 没有崩。
 - 配方数值是根据离线分析选的，未经训练验证。建议每 2,500 轮跑一次 SuperGate（stream 和 native）。如果 native 或反手明显下降，就把类别权重调回接近均匀。
 - 高球、短预告这两项弱点在六动作路径里没有开关可调，本阶段没有覆盖。
-- 教授最新的 build_8 planner 尚未比较。如果它改变了包协议或题库，这个配方需要重新核对。
+- 已对照教授 nohope 的 `build_8`（`46785ebc9`，2026-12-08）。新部署的 model196000（`ft166_ft165_armrest`）和 model221000（`ft158_ft157_cont`）沿用 FT48 的 C++ packetizer（`ft48_137000/model21800_flight_packetizer.yaml`），deploy.yaml 除哈希外与 137000 相同。所以包协议没有变，本配方不受影响。Planner 只改了两处：`hit_speed_scale` 1.0 → 0.8（两个新模型都改了），以及 221000 的正反手分界 −0.34 → −0.46。分界是四动作策略的设置，六动作策略的 Planner 分界必须保持与训练一致的 −0.275。降速可以单独在真机上试。两个新 run 的名字说明教授是分多段续训到 196k–221k 的；build_8 里没有这两段的训练配置。
