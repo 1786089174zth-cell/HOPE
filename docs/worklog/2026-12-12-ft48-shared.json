@@ -1,0 +1,524 @@
+{
+  "session": "ft48-fast-20261212",
+  "source": "f359614b5be1d01b625b77f4c71e6238f23e04b8",
+  "training_run": "v9-ik-seed17",
+  "preflight": 6144,
+  "seed": 17,
+  "environments": 2048,
+  "xml": "8b06071a1a8ea60f927fa3b146007091e5348b20d979fa9db18568b7f40b4e8f",
+  "inputs": {
+    "hope_training/supermimic_hope/configs/ft48_shared_fresh_s17.json": "3821274c2587e2d00ceb2cdc2b56855eb477217e2313f51c20f273eb1f3c9c5e",
+    "hope_training/supermimic_hope/assets/general_questions_v1_g1234_urdf2_home058_split034.npz": "1f634507c420042aa447d674c8866d097b872462b0cde4ebdab344a7c0c3dc11",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/shared_ik.npz": "a62fe00e5d859bfae01e9705cdcfaa9bfc47bce5a7d0cd5f8b4e142ec02442e5",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/reachable_ik.npz": "82725682606b0fcf60862fd214d4b76c69768c48527c933a23c9b66ad954adc6",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/reachable_stroke_tree.npz": "d1b62f732419e29a04034300a75057645825a8108425edfb6a4c4e094a830e51",
+    "hope_training/whole_body_tracking/assets/mixed_six_ft48/flights/motor_calibration.json": "0957a347580e5c63dba1981b2ede335ca2fbca587c17b9c7f7461e16edd4061b",
+    "hope_training/whole_body_tracking/assets/wide_stroke_v26_urdf2_plane058_20261110/stand_backhand.npz": "415e48c80dc1d879a05c15f985958fe20726ed686b3b4b6aa0cad7f88955cccd"
+  },
+  "train_teacher_sha256": "7286146cb3fb8a61effce0d733a5692d58185be81198e1b04b930359834e6ca1",
+  "manifest_sha256": "301964d6af350e6a60e89c1d968e6a1589730b7d13057de0a5cdacb5e36954d2",
+  "evidence_sha256": {
+    "final3.csv": "8b006b15ada60eaf0b19ac4bbfb4a7770b1dfaa251361c2fb9e5b59954662366",
+    "ikpaired.csv": "17145ed35de6339c818dc7ef47a7fc8af23b174e37a9f0f52a8ec6cd3ff677d1",
+    "physicalfinal.log": "0dc868769a46c992de026ea3b8b82673a9bde7307f60b3e88c72f38bfd749260",
+    "fair.log": "f9a8384ce14a66e805f01577ced94eeb0e2ca8eddee9bbfe246b9235e3fc91bf",
+    "fixed3.npz": "3e801f66c6afe21e84188aa4214c6a2743845a0faac42a3b279361791fbb5d74",
+    "fixed5.npz": "1d62ec616ab652373e15f536d278ac1c80e05c5dc3151bd2267c4f3231fbad1f",
+    "basecheck.log": "0e4a763e4c272945df34e830d64a504358ccbb723e7d16121c042def2c0d2015",
+    "allfit.log": "8051db5021e07fbdf99330e07a58ba87e9f1d5138eb5a025ba5417cdef193467",
+    "validik.log": "aaddbc3308a2ad3c42a9c15b9136df20f09bb037c56dc2edb29380666d3135d4",
+    "validclear.log": "18f666f239f59c248c6c16beab4364350780e5ff4e872708597f5daf5c7edac7",
+    "failed.csv": "5be54ac0bacd8314e007d4d944e7304d7e1d69e252e2e3105e10e4f1c5409363",
+    "finaltests.log": "6e5aebd96a973be429f7eafd4bbe8d5dc67373fc62004ee5e6bb76c877614d34",
+    "newpre.log": "8234252528b012976d19390507c31753ff66c58f688077b4fba3ec6e76cf4517",
+    "iksmoke.log": "c584cfe6ccc0a38ad6aed794700156e2227b5d7e75cfff05cc48f6145ad2a3bd",
+    "finaldyn.py": "f46f9aec810dc8ec2726dc75127d2676ac59675b3842c6788193d86d0799a4e0",
+    "finaldyn.log": "509f70b704f9e147035d0889a5de1454503e9090e8972e93e43af890db2be0fa",
+    "finalhit.log": "85c49c14c700e2dd89bad342282d085163be5b6ab4fa42023b3602e5d6bb7367",
+    "dyn3.npz": "de9da75c0c4b6d150ede316e62ab033e7a78ac7522ab3fdfc659e0204f22c622",
+    "dyn5.npz": "1db0f269d4351b1bdefbcb059bb1d6d234fd851e1198c9f8449b14e62570a0bb",
+    "hit3traj.npz": "b0d4de07dc358027a67f6ec85ec63408879be6e9473ba1da329eaca0d7a5ed9b",
+    "hit5traj.npz": "b18f4d4b975e959baa744f5b24665c28f5b593452164e28d69fff202c7493957",
+    "vidverify.log": "dfaab630e59fce7bde49bef77a4488098cf11d28bdd678eb10f466c91787d6f2",
+    "meshmetrics.json": "faa80769bc609ebea2c645ac7b027afc176958645e25bfb4b87f893b73f62b5e",
+    "meshmetrics.py": "468710f04a11ede6907b6c3f7004c6573aee1cf3c22c4409b4d2994eeab261c2",
+    "linux/solve.py": "c260673b0a281058d5d368bb5187b2c466f7efb8a7549a70caa1523e075833e0",
+    "linux/six_ik_native.so": "bdadd14388198607114c41289d5c4676954211e9eb0e23065f3aac672db45fdf",
+    "baseaudit.py": "6546bee1629ed9f6486012b7b55dc552c67bd4c8ea73b70caa6b74c351827d8a",
+    "reikall.py": "052cc5ba9206453500e891494b64d2befe6840364a3dcb7d6c8bb3437c2c462e",
+    "finalaudit.py": "a4d888f80384af444d623f72b18bac7857c8a9d20ac2ec678f59512a348a2226",
+    "finalclear.py": "2ae9ef40c6b1605079c78e8460f89c3c6e8bc432e3f9972e59e5644a20abccff",
+    "hit.py": "6946efbb60cb5898e9cd8772a355cb5acf03c38475ad50bbe980e9574f96874d",
+    "preview/complete.py": "929d9217a10f7ac96082397a79285a7ce31db037c9a12122b2daba518e915d34",
+    "preview/views.py": "26285f618ed828447b69c87df144466f193fde8caaf1b72d0749ccd9f7a47697",
+    "preview/tracks.npz": "997b78355e5ae29f2fe04dd2e6850a8a455ef4fa776c7085faa44900d4fb6d6c",
+    "vidverify.py": "13d18320e589201045097b6116937e417fd3c23188beed53bf03b529908030be",
+    "preview/FT48-V9-03-05-full.mp4": "7a8978bc58b9de05712664e045da5bb451c0250ba37c27f370c60e037979ac15",
+    "preview/FT48-V9-03-full.mp4": "6bb7164cd187d88edeb11bd6ba218740a1c22c6548eb37ad2e9979278d1250b8",
+    "preview/FT48-V9-05-full.mp4": "48aa6c0cee16f3234287bfec59364fc2fda9b4b28bc6fd2144bf537bb43dd9ec",
+    "finalik/fixed3.npz": "59aef4fc863d85f3a69e9537196afea63ced65fc6fe9ce0098f8c7153731b75f",
+    "finalik/fixed5.npz": "6492a45148beedee5819a24ea7539d6d49ab3b765c1c1ac54f4711a0dfc8b110",
+    "v9-seed17-test/config.json": "e18be9b93f242a067cb39e63b3aa5b87166e542a94884fbbd5a4f845969720d7",
+    "v9-seed17-test/metrics.jsonl": "3e9e2e902f9c60f5aec275650730f787b2ba6a15ec279302a47e381df212d012",
+    "v9-seed17-test/fresh_start.json": "c04a224b5824ecdd56c31edebc63c61af5a3fce11822c79751403540e2440abf",
+    "v9-seed17-test/physics_receipt.json": "a9d502813264c0bd5ad5b14c64c7b8511a1315a09b539308022af6ad07509c1c",
+    "v9-seed17-test/model_8.pt": "5c6d701a0de111f119fab3bc6ad0356f50131f6bdb29fd8a5f9c64216e490213",
+    "v9-ik-seed17/config.json": "29274cea0ab5d8d4304342d258be9ecf8099836cbfe5629a173a7dc742655341",
+    "v9-ik-seed17/metrics.jsonl": "a4f0af628905e3578bd911ad47e1eca8eb8aad59f63c8d173170924173086c4e",
+    "v9-ik-seed17/fresh_start.json": "b6966e8e178c132df1c0ec017a684662039b570219b7bf08a95664150acdea86",
+    "v9-ik-seed17/physics_receipt.json": "a9d502813264c0bd5ad5b14c64c7b8511a1315a09b539308022af6ad07509c1c",
+    "v9-ik-seed17/model_8.pt": "acdc2bd5e84f2f274703cbc90dcd6fa1d0cbf0e846234803bf083f496aef4794"
+  },
+  "last_iteration": {
+    "wm/loss": 0.08549316972494125,
+    "policy/value_loss": 0.14652769267559052,
+    "task/hit_rate": 0.0,
+    "policy/imagined_reward_per_s": 3.7449471950531006
+  },
+  "impact_percentiles": [
+    50,
+    95,
+    100
+  ],
+  "mesh": {
+    "3": {
+      "original": 8952,
+      "retained": 8941,
+      "updated": 323,
+      "rejected": [
+        183480,
+        206648,
+        206844,
+        209235,
+        219199,
+        224579,
+        237260,
+        242274,
+        244842,
+        245471,
+        265958
+      ],
+      "before": {
+        "angle_deg": [
+          0.7100888602580834,
+          5.687976063088458,
+          8.596849342899151
+        ],
+        "velocity_error_mps": [
+          0.11308374490800574,
+          0.4147331138583069,
+          0.6068344338623606
+        ],
+        "abs_time_ms": [
+          1.0,
+          1.0,
+          6.0
+        ]
+      },
+      "after": {
+        "angle_deg": [
+          0.6834379423666217,
+          3.2181304531285493,
+          4.248149770780571
+        ],
+        "velocity_error_mps": [
+          0.15763260214981817,
+          0.4160573696288008,
+          0.5518888002091821
+        ],
+        "abs_time_ms": [
+          1.0,
+          8.0,
+          11.0
+        ]
+      }
+    },
+    "5": {
+      "original": 33289,
+      "retained": 33266,
+      "updated": 956,
+      "rejected": [
+        5584,
+        91967,
+        128482,
+        135462,
+        148226,
+        158143,
+        185213,
+        187807,
+        188965,
+        207208,
+        215086,
+        221809,
+        221991,
+        228754,
+        240241,
+        244154,
+        253024,
+        260891,
+        261495,
+        262006,
+        262506,
+        266223,
+        276428
+      ],
+      "before": {
+        "angle_deg": [
+          0.4966141846499649,
+          4.48410153626917,
+          10.537199233452357
+        ],
+        "velocity_error_mps": [
+          0.09561383018534345,
+          0.3264781551061573,
+          0.5345444589492133
+        ],
+        "abs_time_ms": [
+          1.0,
+          1.0,
+          7.0
+        ]
+      },
+      "after": {
+        "angle_deg": [
+          0.4395613978964719,
+          2.0002950003702704,
+          7.848219261968445
+        ],
+        "velocity_error_mps": [
+          0.12069865179780218,
+          0.280756767174198,
+          0.49159811199667
+        ],
+        "abs_time_ms": [
+          1.0,
+          5.0,
+          9.000000000000002
+        ]
+      }
+    }
+  },
+  "demos": {
+    "3": {
+      "row": 98566,
+      "notice_s": 0.3796037435531616,
+      "before_face_deg": 21.388330466273956,
+      "after_face_deg": 0.03693207049121429,
+      "contact_s": 0.001,
+      "landing_m": [
+        2.613622283844896,
+        0.018885227151280888
+      ],
+      "max_final_joint_error_rad": 0.015214947289833344,
+      "fraction_ticks_with_saturation": 0.025139664804469275,
+      "min_pelvis_z_m": 1.0436764975789274,
+      "last_tilt_deg": 0.732199362116457
+    },
+    "5": {
+      "row": 43749,
+      "notice_s": 0.380898118019104,
+      "before_face_deg": 23.750006952876817,
+      "after_face_deg": 0.05882469021929344,
+      "contact_s": 0.001,
+      "landing_m": [
+        2.620732794094486,
+        0.023559218050803597
+      ],
+      "max_final_joint_error_rad": 0.021733751798967083,
+      "fraction_ticks_with_saturation": 0.02094972067039106,
+      "min_pelvis_z_m": 1.0202240648067726,
+      "last_tilt_deg": 1.2042642675669548
+    }
+  },
+  "pd_fields": [
+    "matches_of_192",
+    "distance_cm",
+    "face_deg",
+    "velocity_error_mps",
+    "rms_jerk"
+  ],
+  "before_refit": {
+    "3_v8_360": [
+      0,
+      46.1353,
+      29.9712,
+      1.4122,
+      645.138
+    ],
+    "3_v8_380": [
+      4,
+      46.9806,
+      30.6846,
+      1.38,
+      616.9642
+    ],
+    "3_v8_400": [
+      38,
+      47.7985,
+      31.433,
+      1.3487,
+      583.7871
+    ],
+    "3_v8_420": [
+      63,
+      48.4617,
+      32.0548,
+      1.3223,
+      558.7242
+    ],
+    "3_v8_440": [
+      102,
+      49.2053,
+      32.6902,
+      1.2924,
+      531.566
+    ],
+    "3_v9_360": [
+      136,
+      49.846,
+      31.4219,
+      1.2295,
+      717.557
+    ],
+    "3_v9_380": [
+      186,
+      51.5772,
+      33.1881,
+      1.2321,
+      680.2599
+    ],
+    "3_v9_400": [
+      190,
+      51.1468,
+      33.3243,
+      1.2342,
+      611.2879
+    ],
+    "3_v9_420": [
+      191,
+      50.9321,
+      33.6821,
+      1.2346,
+      559.5284
+    ],
+    "3_v9_440": [
+      190,
+      50.6545,
+      33.6534,
+      1.2351,
+      520.0075
+    ],
+    "5_v8_360": [
+      0,
+      40.3029,
+      26.1291,
+      1.6552,
+      629.1425
+    ],
+    "5_v8_380": [
+      0,
+      41.1802,
+      26.2368,
+      1.6196,
+      606.6865
+    ],
+    "5_v8_400": [
+      2,
+      42.2283,
+      26.5271,
+      1.5835,
+      584.3689
+    ],
+    "5_v8_420": [
+      46,
+      43.1197,
+      26.8479,
+      1.5508,
+      560.6764
+    ],
+    "5_v8_440": [
+      72,
+      44.2685,
+      27.2499,
+      1.5112,
+      544.3476
+    ],
+    "5_v9_360": [
+      122,
+      44.3622,
+      26.1102,
+      1.4229,
+      697.2189
+    ],
+    "5_v9_380": [
+      188,
+      47.2034,
+      27.7012,
+      1.4197,
+      670.6238
+    ],
+    "5_v9_400": [
+      184,
+      46.522,
+      27.8705,
+      1.4243,
+      605.4736
+    ],
+    "5_v9_420": [
+      187,
+      46.2676,
+      28.1551,
+      1.4274,
+      559.8415
+    ],
+    "5_v9_440": [
+      181,
+      45.8821,
+      28.2282,
+      1.4374,
+      530.5095
+    ]
+  },
+  "with_refit": {
+    "3_v8_360": [
+      7,
+      45.3488,
+      29.5535,
+      1.3609,
+      653.9525
+    ],
+    "3_v8_380": [
+      12,
+      46.4502,
+      30.2517,
+      1.3305,
+      622.5194
+    ],
+    "3_v8_400": [
+      41,
+      47.4504,
+      30.8827,
+      1.303,
+      588.1407
+    ],
+    "3_v8_420": [
+      69,
+      48.3499,
+      31.5208,
+      1.2683,
+      561.0745
+    ],
+    "3_v8_440": [
+      115,
+      49.0421,
+      32.1233,
+      1.2273,
+      530.9592
+    ],
+    "3_v9_360": [
+      141,
+      49.1642,
+      30.9389,
+      1.1848,
+      721.6786
+    ],
+    "3_v9_380": [
+      184,
+      51.0174,
+      32.4642,
+      1.1682,
+      688.2025
+    ],
+    "3_v9_400": [
+      186,
+      50.8201,
+      32.5984,
+      1.1621,
+      618.2994
+    ],
+    "3_v9_420": [
+      190,
+      50.4976,
+      32.7739,
+      1.1774,
+      564.3822
+    ],
+    "3_v9_440": [
+      191,
+      50.259,
+      32.6547,
+      1.1784,
+      522.8844
+    ],
+    "5_v8_360": [
+      0,
+      40.0883,
+      25.5221,
+      1.596,
+      630.1236
+    ],
+    "5_v8_380": [
+      0,
+      41.0604,
+      25.5012,
+      1.5772,
+      602.9799
+    ],
+    "5_v8_400": [
+      2,
+      42.1015,
+      25.7277,
+      1.5406,
+      581.5481
+    ],
+    "5_v8_420": [
+      49,
+      42.915,
+      26.2082,
+      1.5189,
+      557.183
+    ],
+    "5_v8_440": [
+      71,
+      44.0958,
+      26.0634,
+      1.4803,
+      538.7451
+    ],
+    "5_v9_360": [
+      122,
+      43.8976,
+      25.6867,
+      1.4008,
+      695.5946
+    ],
+    "5_v9_380": [
+      186,
+      46.5606,
+      26.2891,
+      1.4176,
+      668.65
+    ],
+    "5_v9_400": [
+      186,
+      46.0706,
+      26.3898,
+      1.4209,
+      603.498
+    ],
+    "5_v9_420": [
+      188,
+      46.0929,
+      26.4502,
+      1.4155,
+      554.0446
+    ],
+    "5_v9_440": [
+      182,
+      45.8572,
+      26.5752,
+      1.4111,
+      524.2374
+    ]
+  }
+}
