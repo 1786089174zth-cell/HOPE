@@ -28,3 +28,4 @@
 /assets/wide_stroke_v26_urdf2_plane058_20261110/step_*.npz -text -diff -merge
 /assets/mixed_six_ft48/expanded_planner_train_s17.tar.xz filter=lfs diff=lfs merge=lfs -text
 /assets/mixed_six_ft48/expanded_planner_coherent_s17.tar.gz filter=lfs diff=lfs merge=lfs -text
+/assets/mixed_six_ft48/ft48_v8_inputs_s17.zip filter=lfs diff=lfs merge=lfs -text

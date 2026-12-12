@@ -161,3 +161,7 @@ events.out.tfevents.*
 
 .cursor/
 out/
+
+# Local FT48 v8 extraction and training outputs
+/ft48-v8-inputs/
+/runs/ft48-v8-*/

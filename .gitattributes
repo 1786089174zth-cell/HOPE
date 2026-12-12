@@ -37,3 +37,4 @@ docs/worklog/evidence/supermimic-4090-a050-s17-35866/code/*.patch whitespace=-bl
 hope_training/whole_body_tracking/assets/mixed_six_ft48/*.json text eol=lf
 docs/worklog/evidence/expanded-planner-flight-bank-s17/*.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 a3_deploy/A3_MuJoCo_Sim/aimrt_mujoco_sim/src/models/bin/cfg/model/a3_pingpong/a3_pingpong.xml text eol=lf
+hope_training/supermimic_hope/configs/ft48_reachable_fresh_s17.json text eol=lf

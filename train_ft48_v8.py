@@ -1,14 +1,72 @@
-"""Start the FT48 v8 kit from any directory, with no dependence on Git or the training host."""
+"""Start FT48 v8 from a GitHub checkout or the standalone training kit."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
+import zipfile
 from datetime import datetime
 
 ROOT = Path(__file__).resolve().parent
 PKG = ROOT / "hope_training/supermimic_hope"
+
+ASSETS = "hope_training/whole_body_tracking/assets"
+ARCHIVE = ROOT/ASSETS/"mixed_six_ft48/ft48_v8_inputs_s17.zip"
+ARCHIVE_SHA256 = "aa09c11d5b714c6bd092490768ad7b04de7bc98dc17829d8747f163caf738652"
+
+
+def prepare_checkout():
+    """Populate only a new root-only sparse clone. Preserve existing sparse selections."""
+    if (ROOT/"FT48_KIT.json").is_file():
+        return
+    git = ["git", "-C", str(ROOT)]
+    if not (PKG/"tools/train_coherent_fresh.py").is_file():
+        sparse = subprocess.run(git+["config", "--bool", "core.sparseCheckout"],
+                                capture_output=True, text=True).stdout.strip()
+        if sparse != "true" or subprocess.check_output(git+["sparse-checkout", "list"]).strip():
+            raise SystemExit("Missing training code. Use a fresh --sparse clone or a complete checkout.")
+        # Do not pull unrelated LFS checkpoints or older banks.
+        pkg = "hope_training/supermimic_hope"
+        six = ASSETS+"/mixed_six_ft48"
+        base = ASSETS+"/wide_stroke_v26_urdf2_plane058_20261110"
+        paths = [
+            "/*", "!/*/", "/hope_training/whole_body_tracking/.gitattributes",
+            "/a3_deploy/A3_MuJoCo_Sim/aimrt_mujoco_sim/src/models/bin/cfg/model/a3_pingpong/",
+            f"/{pkg}/supermimic_hope/", f"/{pkg}/tools/train_coherent_fresh.py",
+            f"/{pkg}/train.py", f"/{pkg}/evaluate.py", f"/{pkg}/licenses/",
+            f"/{pkg}/assets/general_questions_v1_g1234_urdf2_home058_split034.npz",
+            f"/{pkg}/configs/ft48_reachable_fresh_s17.json", f"/{pkg}/configs/ft48_v8_requirements.txt",
+            f"/{pkg}/docs/ft48_v8.md", f"/{six}/*.npz", f"/{six}/*.json",
+            f"/{six}/flights/*/packets.npz", "/"+ARCHIVE.relative_to(ROOT).as_posix(),
+            f"/{base}/stand_forehand.npz", f"/{base}/stand_backhand.npz", f"/{base}/step_backhand.npz",
+        ]
+        print("Fetching FT48 training files...", flush=True)
+        subprocess.run(git+["sparse-checkout", "set", "--no-cone", "--stdin"],
+                       input="\n".join(paths)+"\n", text=True, check=True)
+    if ARCHIVE.is_file() and ARCHIVE.stat().st_size < 1024:
+        subprocess.run(git+["lfs", "pull", "--include="+ARCHIVE.relative_to(ROOT).as_posix(),
+                            "--exclude="], check=True)
+
+
+def unpack_inputs(data):
+    """Publish a checked bank atomically. Never replace a user's input directory."""
+    if data.exists():
+        return
+    if not ARCHIVE.is_file():
+        raise SystemExit("Missing FT48 archive. Run python train_ft48_v8.py --prepare in a fresh sparse clone.")
+    if ARCHIVE.stat().st_size < 1024:
+        raise SystemExit("Git LFS pointer found. Install Git LFS and rerun python train_ft48_v8.py --prepare.")
+    print("Checking and unpacking FT48 data...", flush=True)
+    with ARCHIVE.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != ARCHIVE_SHA256:
+            raise SystemExit("FT48 archive checksum mismatch. Check the Git LFS download.")
+        with zipfile.ZipFile(stream) as archive, tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            target = Path(tmp)/"inputs"
+            archive.extractall(target)
+            target.rename(data)
 
 
 def main():
@@ -17,10 +75,15 @@ def main():
     parser.add_argument("--output", type=Path, help="Fresh output directory. Defaults to runs/<timestamp>")
     parser.add_argument("--large", action="store_true", help="6144 environments, requires more GPU memory")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true", help="Fetch and unpack v8 data in a new sparse clone")
     mode.add_argument("--check-only", action="store_true")
     mode.add_argument("--smoke", action="store_true", help="8 iterations including actor and critic updates")
     args = parser.parse_args()
     data = args.inputs.resolve()
+    if args.prepare:
+        prepare_checkout()
+    if data == ROOT/"ft48-v8-inputs":
+        unpack_inputs(data)
     kit = ROOT/"FT48_KIT.json"
     if kit.is_file():
         print("Checking training kit...", flush=True)
@@ -32,7 +95,10 @@ def main():
                 if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                     parser.error(f"Corrupt file: {name}")
     if not (data/"bank/manifest.json").is_file() or not (data/"teachers/E10--train_verified.npz").is_file():
-        parser.error("Extract the complete training kit or pass --inputs with the bank and teachers directories")
+        parser.error("Incomplete inputs. Use --inputs with the bank and teachers directories")
+    if args.prepare:
+        print(f"Ready: {data}")
+        return
     os.environ["HOPE_VERIFIED_TEACHER_CACHE"] = str(data/"teachers")
     for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):
         os.environ.setdefault(key, "1")
