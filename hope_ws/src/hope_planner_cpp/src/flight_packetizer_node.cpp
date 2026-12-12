@@ -57,6 +57,8 @@ IncomingTrajectoryConfig declare_trajectory_config(rclcpp::Node& node) {
   config.adaptive.first_valid = node.declare_parameter<bool>("adaptive_first_valid", false);
   config.adaptive.stream_period_s = node.declare_parameter<double>("adaptive_stream_period_s", 0.0);
   config.adaptive.stream_floor_s = node.declare_parameter<double>("adaptive_stream_floor_s", 0.04);
+  config.adaptive.post_bounce_prior_may_commit =
+      node.declare_parameter<bool>("adaptive_post_bounce_prior_may_commit", false);
   config.carried_spin.enabled = node.declare_parameter<bool>("first_bounce_spin_enabled", false);
   config.flight_spin.enabled = node.declare_parameter<bool>("flight_spin_enabled", false);
   config.flight_spin.prior_rad_s = node.declare_parameter<double>("flight_spin_prior_rad_s", config.flight_spin.prior_rad_s);
@@ -117,6 +119,20 @@ CommitPredictionConfig declare_prediction_config(rclcpp::Node& node) {
       "batch_post_bounce_min_span_s", 0.0);
   config.estimator.post_bounce_exclusion_s = node.declare_parameter<double>(
       "batch_post_bounce_exclusion_s", 0.008);
+  config.estimator.post_bounce_prior_enabled = node.declare_parameter<bool>(
+      "batch_post_bounce_prior_enabled", false);
+  config.estimator.post_bounce_prior_sigma_h = node.declare_parameter<double>(
+      "batch_post_bounce_prior_sigma_h", 0.10);
+  config.estimator.post_bounce_prior_sigma_v = node.declare_parameter<double>(
+      "batch_post_bounce_prior_sigma_v", 0.065);
+  config.estimator.post_bounce_prior_sample_sigma_m = node.declare_parameter<double>(
+      "batch_post_bounce_prior_sample_sigma_m", 0.015);
+  config.estimator.post_bounce_prior_min_pre_samples = static_cast<std::size_t>(std::max(
+      3, static_cast<int>(node.declare_parameter<int>("batch_post_bounce_prior_min_pre_samples", 8))));
+  config.estimator.post_bounce_prior_min_post_samples = static_cast<std::size_t>(std::max(
+      1, static_cast<int>(node.declare_parameter<int>("batch_post_bounce_prior_min_post_samples", 4))));
+  config.estimator.post_bounce_prior_min_post_span_s = node.declare_parameter<double>(
+      "batch_post_bounce_prior_min_post_span_s", 0.035);
   return config;
 }
 
@@ -429,7 +445,9 @@ void FlightPacketizerNode::apply_features(unsigned mask) {
   config.adaptive.stream_period_s = (mask & 2U) ? 0.02 : 0.0;
   config.carried_spin.enabled = (mask & 4U) != 0;
   config.flight_spin.enabled = (mask & 8U) != 0;
+  config.own_bounce_spin.enabled = (mask & 16U) != 0;
   auto prediction = prediction_config_;
+  prediction.estimator.post_bounce_prior_enabled = (mask & 32U) != 0;
   prediction.planner.x_hit = last_hit_plane_x_;
   trajectory_.queue_features(config, prediction);
   requested_features_ = mask;
@@ -445,14 +463,23 @@ void FlightPacketizerNode::configure_feature_controls() {
   feature_state_file_ = declare_parameter<std::string>("ft89_feature_state_file", "");
   if (feature_state_file_.empty()) return;
   requested_features_ = trajectory_.feature_mask();
-  if (std::filesystem::exists(feature_state_file_)) {
-    std::ifstream in(feature_state_file_);
+  // Two files. The first holds the four original switches in its original form, so an
+  // earlier build still reads it; the second (".ext") holds the later ones, own_spin and
+  // bounce_prior, as mask >> 4. A missing file leaves its switches as the yaml has them:
+  // a state saved before the later switches existed changes nothing about them.
+  const auto read_state = [](const std::string& path, unsigned limit, unsigned fallback) {
+    if (!std::filesystem::exists(path)) return fallback;
+    std::ifstream in(path);
     unsigned stored; std::string extra;
-    if (!(in >> stored) || stored > 15 || in >> extra) throw std::runtime_error("Invalid FT89 feature state");
-    apply_features(stored);
-  }
+    if (!(in >> stored) || stored > limit || in >> extra) throw std::runtime_error("Invalid FT89 feature state");
+    return stored;
+  };
+  const unsigned stored = read_state(feature_state_file_, 15U, requested_features_ & 15U) |
+      (read_state(feature_state_file_ + ".ext", 3U, requested_features_ >> 4U) << 4U);
+  if (std::filesystem::exists(feature_state_file_) ||
+      std::filesystem::exists(feature_state_file_ + ".ext")) apply_features(stored);
   feature_status_ = create_publisher<std_msgs::msg::UInt8MultiArray>("/hope/planner/ft89_features", 1);
-  const std::array<const char*, 4> names{"pre_net", "stream", "serve_spin", "flight_spin"};
+  const std::array<const char*, 6> names{"pre_net", "stream", "serve_spin", "flight_spin", "own_spin", "bounce_prior"};
   for (unsigned i = 0; i < names.size(); ++i) {
     auto cb = [this, i](const std_srvs::srv::SetBool::Request::SharedPtr request,
                         std_srvs::srv::SetBool::Response::SharedPtr response) {
@@ -461,10 +488,14 @@ void FlightPacketizerNode::configure_feature_controls() {
         if (mask != requested_features_) {
           const auto parent = std::filesystem::path(feature_state_file_).parent_path();
           if (!parent.empty()) std::filesystem::create_directories(parent);
-          std::string tmp = feature_state_file_ + ".tmp";
-          std::ofstream file(tmp, std::ios::trunc); file.exceptions(std::ios::failbit | std::ios::badbit);
-          file << mask << '\n'; file.close();
-          std::filesystem::rename(tmp, feature_state_file_);
+          const auto save = [](const std::string& path, unsigned value) {
+            const std::string tmp = path + ".tmp";
+            std::ofstream file(tmp, std::ios::trunc); file.exceptions(std::ios::failbit | std::ios::badbit);
+            file << value << '\n'; file.close();
+            std::filesystem::rename(tmp, path);
+          };
+          if ((mask ^ requested_features_) & 15U) save(feature_state_file_, mask & 15U);
+          if ((mask ^ requested_features_) >> 4U) save(feature_state_file_ + ".ext", mask >> 4U);
           apply_features(mask);
         }
         response->success = true;
@@ -523,6 +554,8 @@ void FlightPacketizerNode::prepare_snapshot(
   packet.payload_hash_algorithm = kBallFlightPacketHashAlgorithm;
   packet.frame_id = metadata.frame_id;
   packet.segment_boundary_reason = snapshot.segment_boundary_reason;
+  // The Planner fits this packet the way it was fitted here (flight_packet.hpp).
+  if (trajectory_.feature_mask() & 32U) packet.segment_boundary_reason += kPostBouncePriorMarker;
   packet.net_x = trajectory_config_.net_x;
   packet.post_net_delay_s = trajectory_config_.adaptive.enabled
       ? std::max(0.0, snapshot.one_shot.commit_source_time_s -

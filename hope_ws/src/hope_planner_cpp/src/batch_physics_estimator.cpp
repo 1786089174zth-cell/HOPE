@@ -389,7 +389,9 @@ bool BatchPhysicsEstimator::simulate_positions(
   double current_t = samples_[0].source_time_s;
   for (std::size_t i = 1; i < sample_count_; ++i) {
     if (bounce_transition_active() && i == bounce_index_ + 1) {
+      contact_velocity_in_ = state.tail<3>();
       if (!apply_table_bounce(state, omega)) return false;
+      state.tail<3>() += bounce_velocity_offset_;
       if (post_spin_.valid) omega = post_spin_.omega_rad_s;
       if (!config_.spin_enabled) omega.setZero();
     }
@@ -408,6 +410,8 @@ bool BatchPhysicsEstimator::simulate_positions(
 }
 
 BallState BatchPhysicsEstimator::estimate() noexcept {
+  bounce_velocity_offset_.setZero();
+  bool prior_fit = false;
   if (config_.single_flight_only && !flight_bounce_seen_) {
     // Until the contact detector has enough confirmation frames, a visible
     // near-table reversal is not a free-flight fit. Keep the previous clean
@@ -454,11 +458,20 @@ BallState BatchPhysicsEstimator::estimate() noexcept {
       }
     }
     if (config_.single_flight_only) {
-      BallState pending;
-      pending.bounce_epoch_active = true;
-      pending.bounce_source_time_s = last_bounce_source_time_s_;
-      pending.reason = "post_bounce_segment_not_ready";
-      return pending;
+      // The new flight is too short for its own fit. With the prior: the
+      // window through the contact, the table impulse a prior (below).
+      prior_fit = config_.post_bounce_prior_enabled && bounce_transition_active() &&
+          bounce_index_ + 1 >= config_.post_bounce_prior_min_pre_samples &&
+          sample_count_ - (bounce_index_ + 1) >= config_.post_bounce_prior_min_post_samples &&
+          samples_[sample_count_ - 1].source_time_s - last_bounce_source_time_s_ + 1.0e-12 >=
+              config_.post_bounce_prior_min_post_span_s;
+      if (!prior_fit) {
+        BallState pending;
+        pending.bounce_epoch_active = true;
+        pending.bounce_source_time_s = last_bounce_source_time_s_;
+        pending.reason = "post_bounce_segment_not_ready";
+        return pending;
+      }
     }
   }
   BallState output;
@@ -491,11 +504,17 @@ BallState BatchPhysicsEstimator::estimate() noexcept {
   constexpr std::array<double, 6> perturbation{
       1.0e-4, 1.0e-4, 1.0e-4, 1.0e-3, 1.0e-3, 1.0e-3};
 
+  using State9 = Eigen::Matrix<double, 9, 1>;
+  using Matrix9 = Eigen::Matrix<double, 9, 9>;
+  constexpr double offset_perturbation = 1.0e-3;
+  Vec3 offset = Vec3::Zero();  // post_bounce_prior: correction of the velocity after the contact
   for (int iteration = 0; iteration < config_.robust_iterations; ++iteration) {
+    bounce_velocity_offset_ = offset;
     if (!simulate_positions(state, predicted_[0])) {
       output.reason = "physics_fit_diverged";
       return output;
     }
+    const Vec3 velocity_in = contact_velocity_in_;
     for (int column = 0; column < 6; ++column) {
       State6 shifted = state;
       shifted[column] += perturbation[static_cast<std::size_t>(column)];
@@ -504,9 +523,24 @@ BallState BatchPhysicsEstimator::estimate() noexcept {
         return output;
       }
     }
+    if (prior_fit) {
+      for (int axis = 0; axis < 3; ++axis) {
+        bounce_velocity_offset_ = offset;
+        bounce_velocity_offset_[axis] += offset_perturbation;
+        if (!simulate_positions(state, predicted_[static_cast<std::size_t>(7 + axis)])) {
+          output.reason = "physics_jacobian_diverged";
+          return output;
+        }
+      }
+      bounce_velocity_offset_ = offset;
+    }
 
     Matrix6 normal = Matrix6::Zero();
     State6 gradient = State6::Zero();
+    // post_bounce_prior: the blocks of the three further unknowns
+    Eigen::Matrix<double, 6, 3> normal_cross = Eigen::Matrix<double, 6, 3>::Zero();
+    Eigen::Matrix3d normal_offset = Eigen::Matrix3d::Zero();
+    Vec3 gradient_offset = Vec3::Zero();
     for (std::size_t i = 0; i < sample_count_; ++i) {
       const Vec3 residual = predicted_[0][i] - samples_[i].position;
       const double residual_norm = residual.norm();
@@ -527,17 +561,69 @@ BallState BatchPhysicsEstimator::estimate() noexcept {
       }
       normal.noalias() += combined_weight * jacobian.transpose() * jacobian;
       gradient.noalias() += combined_weight * jacobian.transpose() * residual;
+      if (prior_fit) {
+        Eigen::Matrix3d jacobian_offset;
+        for (int axis = 0; axis < 3; ++axis) {
+          jacobian_offset.col(axis) =
+              (predicted_[static_cast<std::size_t>(7 + axis)][i] - predicted_[0][i]) /
+              offset_perturbation;
+        }
+        normal_cross.noalias() += combined_weight * jacobian.transpose() * jacobian_offset;
+        normal_offset.noalias() += combined_weight * jacobian_offset.transpose() * jacobian_offset;
+        gradient_offset.noalias() += combined_weight * jacobian_offset.transpose() * residual;
+      }
     }
+    State6 step;
+    if (prior_fit) {
+      // The prior: the correction is zero, with the spread of real bounces
+      // about the table model. In units of the samples' own scatter.
+      const double sample_variance =
+          config_.post_bounce_prior_sample_sigma_m * config_.post_bounce_prior_sample_sigma_m;
+      const double sigma_h = std::max(
+          0.05, config_.post_bounce_prior_sigma_h * velocity_in.head<2>().norm());
+      const double sigma_v = std::max(
+          0.05, config_.post_bounce_prior_sigma_v * std::abs(velocity_in.z()));
+      const Vec3 prior_weight(sample_variance / (sigma_h * sigma_h),
+                              sample_variance / (sigma_h * sigma_h),
+                              sample_variance / (sigma_v * sigma_v));
+      Matrix9 normal9 = Matrix9::Zero();
+      State9 gradient9;
+      normal9.topLeftCorner<6, 6>() = normal;
+      normal9.topRightCorner<6, 3>() = normal_cross;
+      normal9.bottomLeftCorner<3, 6>() = normal_cross.transpose();
+      normal9.bottomRightCorner<3, 3>() = normal_offset;
+      gradient9.head<6>() = gradient;
+      gradient9.tail<3>() = gradient_offset;
+      for (int axis = 0; axis < 3; ++axis) {
+        normal9(6 + axis, 6 + axis) += prior_weight[axis];
+        gradient9[6 + axis] += prior_weight[axis] * offset[axis];
+      }
+      normal9.diagonal().array() += 1.0e-8;
+      const auto ldlt9 = normal9.ldlt();
+      if (ldlt9.info() != Eigen::Success) {
+        output.reason = "physics_normal_singular";
+        return output;
+      }
+      const State9 step9 = ldlt9.solve(gradient9);
+      if (!step9.allFinite()) {
+        output.reason = "physics_step_nonfinite";
+        return output;
+      }
+      step = step9.head<6>();
+      offset -= step9.tail<3>();
+      bounce_velocity_offset_ = offset;
+    } else {
     normal.diagonal().array() += 1.0e-8;
     const auto ldlt = normal.ldlt();
     if (ldlt.info() != Eigen::Success) {
       output.reason = "physics_normal_singular";
       return output;
     }
-    const State6 step = ldlt.solve(gradient);
+    step = ldlt.solve(gradient);
     if (!step.allFinite()) {
       output.reason = "physics_step_nonfinite";
       return output;
+    }
     }
     state -= step;
     if (!state.allFinite()) {
@@ -581,7 +667,8 @@ BallState BatchPhysicsEstimator::estimate() noexcept {
   output.residual_max_m = residual_max;
   output.valid = output.position.allFinite() && output.velocity.allFinite() &&
                  std::isfinite(output.source_time_s);
-  output.reason = output.valid ? "estimate_valid" : "estimate_nonfinite";
+  output.reason = output.valid ? (prior_fit ? "post_bounce_prior_fit" : "estimate_valid")
+                               : "estimate_nonfinite";
   return output;
 }
 
