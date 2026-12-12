@@ -8,7 +8,7 @@ import numpy as np
 import torch
 
 from . import mixed_six
-from .causal_stream import FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled
+from .causal_stream import FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled, effective_provisional_hold
 
 
 def file_sha(path):
@@ -28,6 +28,8 @@ class ExpandedFlights:
         meta = json.loads(path.read_text())
         if meta.get("coherent_two_packet", False) != coherent_two_packet_enabled():
             raise ValueError("Expanded flight tables use different two-packet rules; rebuild with package_six_flights.py")
+        if meta.get("provisional_hold_packets", 0) != effective_provisional_hold():
+            raise ValueError("Expanded flight tables use a different provisional-stroke hold; rebuild with package_six_flights.py")
         if meta.get("first_packet_position_margin_m") != FIRST_PACKET_POSITION_MARGIN_M:
             raise ValueError("Expanded receiver tables must be rebuilt for the first-packet position margin")
         if (meta["version"] != 2 or meta["selector_sha256"] != selector_digest

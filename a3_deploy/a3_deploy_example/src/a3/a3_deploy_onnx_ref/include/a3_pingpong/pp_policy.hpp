@@ -2570,6 +2570,12 @@ class PpPolicy {
         causal_locked_ = causal_immediate_ || causal_clear_count_ >= onnx_.causal_clear_packets() ||
             tg.time_to_strike <= onnx_.causal_lock_lead(y, causal_pose_, causal_candidate_style_) + 1e-8;
         if (causal_locked_ && !onnx_.staged_six()) causal_style_code_ = onnx_.stroke_code(y);
+        if (causal_locked_ && provisional_hold_packets_ > 1 && causal_shown_style_ != 0 &&
+            (causal_shown_style_ % 2 ? 1 : -1) != causal_last_sign_) {
+          // A held stroke of the other hand would contradict the hand just fixed.
+          causal_shown_style_ = causal_candidate_style_;
+          causal_held_style_ = causal_held_count_ = 0;
+        }
         if (causal_locked_)
           std::fprintf(stderr,"[pp hand lock] tick=%llu flight=%llu side=%d tts=%.3f y=%.3f radius=%.3f\n",
                        static_cast<unsigned long long>(tick_idx),
@@ -2588,8 +2594,9 @@ class PpPolicy {
         }
       }
       obs[76] = active ? causal_radius_ : 0.0;
+      // causal_shown_style_ equals causal_candidate_style_ unless HOPE_PROVISIONAL_HOLD_PACKETS > 1.
       obs[81] = onnx_.stroke_observation(active, causal_locked_, causal_last_sign_,
-                                         causal_style_code_, causal_candidate_style_);
+                                         causal_style_code_, causal_shown_style_);
       if (!active && !natural_recovery_active_.load() && station_session_origin_set_) {
         obs.segment<3>(103) = Vec3(station_session_origin_w_.x()+0.465, station_session_origin_w_.y()-0.5975, 1.11)-st.base_pos_w;
         obs.segment<3>(106) = Vec3(1.925, 0., 0.65);
@@ -4375,6 +4382,7 @@ class PpPolicy {
       causal_clear_count_ = 0;
       causal_style_clear_count_ = 0;
       causal_candidate_style_ = 0;
+      causal_shown_style_ = causal_held_style_ = causal_held_count_ = 0;
       causal_style_code_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, candidate.flight_id);
@@ -5711,6 +5719,7 @@ class PpPolicy {
       causal_clear_count_ = 0;
       causal_style_clear_count_ = 0;
       causal_candidate_style_ = 0;
+      causal_shown_style_ = causal_held_style_ = causal_held_count_ = 0;
       causal_style_code_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, snap.cmd.flight_id);
@@ -5816,7 +5825,35 @@ class PpPolicy {
       causal_style_clear_count_ = style_clear
           ? (style == causal_candidate_style_ ? causal_style_clear_count_ + 1 : 1) : 0;
       causal_candidate_style_ = style;
+      // Actor-visible provisional stroke (causal_stream.hold_provisional). Locks keep the candidate.
+      const int before = causal_shown_style_;
+      if (provisional_hold_packets_ <= 1 || causal_shown_style_ == 0 || style == causal_shown_style_) {
+        causal_shown_style_ = style;
+        causal_held_style_ = causal_held_count_ = 0;
+      } else {
+        causal_held_count_ = style == causal_held_style_ ? causal_held_count_ + 1 : 1;
+        causal_held_style_ = style;
+        if (causal_held_count_ >= provisional_hold_packets_) {
+          causal_shown_style_ = style;
+          causal_held_style_ = causal_held_count_ = 0;
+        }
+      }
+      if (provisional_hold_packets_ > 1 && onnx_.early_prepare() && causal_style_code_ == 0 &&
+          causal_shown_style_ != before)
+        std::fprintf(stderr, "[pp stroke shown] flight=%llu stroke=%d tts=%.3f y=%.3f hold=%d\n",
+                     static_cast<unsigned long long>(flight), causal_shown_style_, lead, y,
+                     provisional_hold_packets_);
     }
+  }
+
+  static int ProvisionalHoldPacketsFromEnv_() {
+    const char* raw = std::getenv("HOPE_PROVISIONAL_HOLD_PACKETS");
+    if (!raw || !*raw) return 0;
+    char* end = nullptr;
+    const long hold = std::strtol(raw, &end, 10);
+    if (*end != '\0' || hold < 0 || hold > 100)
+      throw std::invalid_argument("HOPE_PROVISIONAL_HOLD_PACKETS must be an integer in [0, 100]");
+    return static_cast<int>(hold);
   }
 
   void StreamTargetStep_(std::uint64_t tick_idx) {
@@ -5975,6 +6012,8 @@ class PpPolicy {
   double causal_radius_ = 0.;
   int causal_clear_count_ = 0, causal_last_sign_ = 0;
   int causal_style_code_ = 0, causal_candidate_style_ = 0, causal_style_clear_count_ = 0;
+  int causal_shown_style_ = 0, causal_held_style_ = 0, causal_held_count_ = 0;
+  int provisional_hold_packets_ = ProvisionalHoldPacketsFromEnv_();
   std::array<int, 3> causal_probes_{};
   int causal_pose_ = -1;
   bool causal_locked_ = false;

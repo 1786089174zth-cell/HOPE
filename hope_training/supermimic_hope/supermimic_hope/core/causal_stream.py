@@ -20,6 +20,43 @@ def coherent_two_packet_enabled():
             and os.getenv("HOPE_COHERENT_TWO_PACKET") == "1")
 
 
+def provisional_hold_packets():
+    """Consecutive accepted packets a new provisional stroke must repeat before the actor sees it.
+
+    ``HOPE_PROVISIONAL_HOLD_PACKETS`` unset, 0 or 1 keeps the trained behaviour, where column 11
+    follows every packet. The Runner reads the same variable (``pp_policy.hpp``).
+    """
+    raw = os.getenv("HOPE_PROVISIONAL_HOLD_PACKETS", "0").strip() or "0"
+    try:
+        hold = int(raw)
+    except ValueError:
+        raise ValueError(f"HOPE_PROVISIONAL_HOLD_PACKETS must be a non-negative integer, not {raw!r}") from None
+    if hold < 0:
+        raise ValueError(f"HOPE_PROVISIONAL_HOLD_PACKETS must be a non-negative integer, not {raw!r}")
+    return hold
+
+
+def effective_provisional_hold():
+    """The hold that changes column 11 (0 when it follows every packet), for table provenance."""
+    hold = provisional_hold_packets()
+    return hold if hold > 1 else 0
+
+
+def hold_provisional(shown, style, held, count, hold):
+    """Advance the actor-visible provisional stroke by one accepted packet.
+
+    Styles are zero-based and ``shown`` is -1 before the first packet. A different style replaces
+    the shown one only after ``hold`` consecutive packets agree on it. Returns (shown, held, count).
+    Lock decisions keep using the latest packet; only the observation is held.
+    """
+    if hold <= 1 or shown < 0 or style == shown:
+        return style, -1, 0
+    count = count + 1 if style == held else 1
+    if count >= hold:
+        return style, -1, 0
+    return shown, style, count
+
+
 def contract_file(data, revised=False):
     return data / ("contract_v2.json" if revised else "contract.json")
 
@@ -65,6 +102,8 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
     cursor, confident, last_side = 0, 0, 0
     confirm_locked_revisions = routes is not None and os.getenv("HOPE_EXPERIMENT_TWO_PACKET") == "1"
     coherent_pair = confirm_locked_revisions and coherent_two_packet_enabled()
+    hold = provisional_hold_packets() if early_prepare else 0
+    held, held_count = -1, 0  # Provisional stroke waiting for agreement (zero-based).
     pending = None  # Local to this physical flight and measured starting pose.
     for tick in range(ticks):
         now = tick * dt
@@ -150,7 +189,9 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                     style_count = (1 + (style_count if candidate == style else 0)) if clear_style else 0
                     candidate = style
                     if early_prepare:
-                        packet[11] = style + 1
+                        shown, held, held_count = hold_provisional(
+                            int(packet[11]) - 1, style, held, held_count, hold)
+                        packet[11] = shown + 1
         cursor = end
         if packet[9] and not packet[8]:
             y = packet[1]
@@ -163,6 +204,9 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 deadline = deadlines[pose][style] if deadlines else cfg["style_lock_lead_s"][style]
             if immediate or confident >= cfg["clear_packets"] or packet[6] - now <= deadline + 1e-8:
                 packet[8] = last_side
+                if early_prepare and hold > 1 and packet[11] and (1 if int(packet[11]) % 2 else -1) != last_side:
+                    # A held stroke of the other hand would contradict the hand just fixed.
+                    packet[11], held, held_count = candidate + 1, -1, 0
                 if six and not two_stage:
                     packet[10] = style + 1
         if two_stage and packet[8] and not packet[10]:

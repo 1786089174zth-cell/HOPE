@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from supermimic_hope.core import mixed_six as six
 from supermimic_hope.core.causal_stream import (
-    FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled, replay_revision_info, timeline,
+    FIRST_PACKET_POSITION_MARGIN_M, coherent_two_packet_enabled, effective_provisional_hold, replay_revision_info, timeline,
 )
 from supermimic_hope.core.verified_strokes import StrokeSelector, TREE
 from supermimic_hope.core.task import STRIKE_FRAME
@@ -37,6 +37,7 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
                     no_public_lock=0, locked_without_teacher=0)
     poses = len(cfg["pose_lock_lead_s"])
     coherent = coherent_two_packet_enabled()
+    provisional_hold = effective_provisional_hold()
     for k in np.flatnonzero(keep):
         i = candidates[k]
         sl = slice(offsets[i], offsets[i+1])
@@ -80,7 +81,8 @@ def pack(flight, ik, selector, cfg, old_stream, offset):
                 first_side=np.asarray(first_side,"i1"), revision=np.asarray(reverse,bool),
                 parameters=ik["parameters"][sel], tables=np.asarray(tables,"f4").reshape(n,poses,STRIKE_FRAME+1,12),
                 counters=np.array(json.dumps(counters)),
-                **({"coherent_two_packet": True} if coherent else {}))
+                **({"coherent_two_packet": True} if coherent else {}),
+                **({"provisional_hold_packets": np.int64(provisional_hold)} if provisional_hold else {}))
 
 
 def assemble(shards, destination, stages, selector_sha):
@@ -89,6 +91,7 @@ def assemble(shards, destination, stages, selector_sha):
     if published.is_file():
         meta = json.loads(published.read_text())
         if (meta.get("coherent_two_packet", False) != coherent_two_packet_enabled()
+                or meta.get("provisional_hold_packets", 0) != effective_provisional_hold()
                 or meta.get("first_packet_position_margin_m") != FIRST_PACKET_POSITION_MARGIN_M
                 or meta["stages"] != stages or meta["selector_sha256"] != selector_sha):
             raise ValueError(f"Another training bank is already published at {destination}")
@@ -115,12 +118,14 @@ def write_bank(shards, destination, stages, selector_sha):
         with np.load(sh) as z:
             if bool(z.get("coherent_two_packet", False)) != coherent_two_packet_enabled():
                 raise ValueError(f"Receiver rules differ from packed shard: {sh}")
+            if int(z.get("provisional_hold_packets", 0)) != effective_provisional_hold():
+                raise ValueError(f"Provisional-stroke hold differs from packed shard: {sh}")
             counts.append(len(z["row"]))
             for k, v in json.loads(str(z["counters"])).items():
                 totals[k] = totals.get(k, 0) + v
             if not xyz:
                 xyz = {k: (z[k].shape[1:], z[k].dtype) for k in z.files
-                       if k not in ("counters", "flight_sha", "ik_sha", "coherent_two_packet")}
+                       if k not in ("counters", "flight_sha", "ik_sha", "coherent_two_packet", "provisional_hold_packets")}
     if not sum(counts):
         raise ValueError("No verified public flights")
     arrays = {k: np.lib.format.open_memmap(destination / (k+".npy"), "w+", dtype, (sum(counts),*shape))
@@ -145,6 +150,8 @@ def write_bank(shards, destination, stages, selector_sha):
     tmp = destination / "manifest.tmp"
     if coherent_two_packet_enabled():
         meta["coherent_two_packet"] = True
+    if effective_provisional_hold():
+        meta["provisional_hold_packets"] = effective_provisional_hold()
     tmp.write_text(json.dumps(meta, indent=2))
     os.replace(tmp, destination / "manifest.json")
     print("complete", totals, "manifest sha256", sha(destination/"manifest.json"), flush=True)
@@ -176,6 +183,8 @@ def main():
     stamp=output/"context.json"
     if coherent_two_packet_enabled():
         context["coherent_two_packet"] = True
+    if effective_provisional_hold():
+        context["provisional_hold_packets"] = effective_provisional_hold()
     if stamp.exists() and json.loads(stamp.read_text())!=context:
         raise ValueError("Packing context changed")
     stamp.write_text(json.dumps(context,indent=2))
