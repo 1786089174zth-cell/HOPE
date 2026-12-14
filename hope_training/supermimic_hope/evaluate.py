@@ -16,14 +16,17 @@ defaults are the earlier pyramidal contact and no handoff, so older numbers stay
 draws only questions above 1.12 m; both are off by default. ``plane=1`` scores only questions on the
 0.58 m deploy plane, ``edge=1`` only those next to the forehand/backhand boundary, ``push=1`` adds the
 training's random pushes (about one per 8 s per robot, up to 0.4 m/s).
-Six-stroke suites (ft48, stream, mixed) report legal returns over all completed shots and
+Six-stroke suites (ft48, short, stream, mixed, rally) report legal returns over all completed shots and
 over the same shots with an offline IK solution. The catalogue sizes count distinct questions.
+Short caps the original fixed notice at 300 ms. Rally presents another real stream
+at the first handoff tick without altering its packet timing.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -79,10 +82,14 @@ def main(argv=None):
         cfg.task.planner_first_packet_only = bool(int(opts.get("first_packet_only", "0")))
     if cfg.task.causal_stream_probability:
         if six_strokes:
-            suites = {"ft48": 0., "stream": 1., "mixed": cfg.task.causal_stream_probability}
+            if cfg.task.reachable:
+                os.environ.update(HOPE_EXPERIMENT_TWO_PACKET="1", HOPE_COHERENT_TWO_PACKET="1")
+            suites = {"ft48": 0., "short": 0., "stream": 1., "mixed": cfg.task.causal_stream_probability}
+            if cfg.task.v11_packets:
+                suites["rally"] = 1.
             suite = opts.get("suite", "ft48")
             if suite not in suites:
-                raise ValueError("Six-stroke evaluation suite must be ft48, stream or mixed")
+                raise ValueError(f"Six-stroke evaluation suite must be one of {tuple(suites)}")
             # Task construction loads both disjoint banks; the sampling fraction can then select FT48 only.
             eval_fraction = suites[suite]
         else:
@@ -128,6 +135,10 @@ def main(argv=None):
     trainer.load(path)
     if six_strokes:
         cfg.task.causal_stream_probability = eval_fraction
+        if suite == "short":
+            trainer.task.q_lead[:trainer.task.professor_count].clamp_max_(.30)
+        if suite == "rally":
+            trainer.task.rally_mix = 1.
         trainer.task.reset(torch.arange(cfg.num_envs, device=cfg.device))
         trainer.a_prev.zero_()
         trainer.q_prev.copy_(trainer.task.q0)
@@ -161,10 +172,14 @@ def main(argv=None):
     if six_strokes:
         groups = ("ft48_interior", "ft48_edge", "native_stream")
         valid = trainer.task.heldout_ik_verified
-        if suite == "ft48":
+        if suite in ("ft48", "short"):
             valid = valid[:trainer.task.professor_count]
-        elif suite == "stream":
+        elif suite in ("stream", "rally"):
             valid = valid[trainer.task.professor_count:]
+        if suite == "short":
+            result["fixed_notice_cap_s"] = .30
+        if suite == "rally":
+            result["handoff_after_strike_s"] = .14
         result["heldout_question_bank"] = dict(all=valid.numel(), with_verified_ik=int(valid.sum().item()))
         result["heldout_legal_returns"] = {
             "all": mixed_six.legal_return_summary(sum(result[f"{g}/attempts"] for g in groups),

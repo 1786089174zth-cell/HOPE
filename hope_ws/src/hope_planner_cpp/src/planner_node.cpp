@@ -191,6 +191,7 @@ PlannerNode::PlannerNode(const rclcpp::NodeOptions& options)
       declare_parameter<double>("target_land_x", 2.055),
       declare_parameter<double>("target_land_y", -0.7625), 0.0);
   planner_config_.delta_t_flight = declare_parameter<double>("delta_t_flight", 0.50);
+  planner_config_.ft48_v11 = declare_parameter<bool>("ft48_v11", false);
   planner_config_.integrate_dt_s = declare_parameter<double>("dt_integrate", 0.001);
   planner_config_.max_predict_time_s =
       declare_parameter<double>("max_predict_time", 2.0);
@@ -1690,9 +1691,11 @@ void PlannerNode::solver_loop() noexcept {
         return_target = return_spin::effective_target(strike, input);
         if (input.in_domain) solve_return_spin_mode_ = input.has_observation ? 2 : 1;
       }
-      RacketCommand command = target_planner_->plan(return_target, target_land, flight_time);
+      // Freeze the operator setting across both solves and publication of this packet.
+      const double scale = planner_config_.ft48_v11 ? hit_speed_scale_.load() : 1.;
+      RacketCommand command = target_planner_->plan(return_target, target_land, flight_time, scale);
       if (!command.valid && solve_return_spin_mode_ != 0) {
-        command = target_planner_->plan(strike, target_land, flight_time);
+        command = target_planner_->plan(strike, target_land, flight_time, scale);
         return_target = strike;
         solve_return_spin_mode_ = 3;
       }
@@ -1814,9 +1817,10 @@ void PlannerNode::publish_solve(
     std::int64_t solve_finished_steady_ns) noexcept {
   try {
     std::lock_guard<std::mutex> filter_lock(ball_y_filter_publish_mutex_);
-    const double hit_speed_scale = hit_speed_scale_.load();
+    const double hit_speed_scale = planner_config_.ft48_v11 ?
+        unscaled_command.applied_speed_scale : hit_speed_scale_.load();
     RacketCommand command = unscaled_command;
-    command.velocity *= hit_speed_scale;
+    if (!planner_config_.ft48_v11) command.velocity *= hit_speed_scale;
     if (!command.velocity.allFinite()) {
       command.valid = false;
       command.reason = "hit_speed_scale_overflow";

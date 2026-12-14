@@ -17,10 +17,19 @@ def task_metric_mapper():
         Path(__file__).resolve().parents[2] / "whole_body_tracking/source/"
         "whole_body_tracking/whole_body_tracking/utils/wandb_logging.py"
     )
+    # Minimal clones and older dashboard packages may omit the optional mapper.
+    def fallback(name):
+        return {
+            "Live/racket_target/virtual_hit_rate": ("Return/contact_rate", 1.),
+            "Live/racket_target/qdes_step_rms_rad_hold": ("Action/qdes_step_rms_deg_hold", 180. / math.pi),
+        }.get(name)
+
+    if not path.is_file():
+        return fallback
     spec = importlib.util.spec_from_file_location("_hope_dashboard_mapping", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.stroke_v22_metric
+    return getattr(module, "stroke_v22_metric", fallback)
 
 
 SCALAR_NAMES = {

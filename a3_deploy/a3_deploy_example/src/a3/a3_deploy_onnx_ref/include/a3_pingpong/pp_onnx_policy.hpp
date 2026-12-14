@@ -91,7 +91,9 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    reachable_ = architecture == "dual_body_mlp_causal_six_v8";
+    v11_ = architecture == "dual_body_mlp_causal_six_v11";
+    reachable_ = v11_ || architecture == "dual_body_mlp_causal_six_v8";
+    if (v11_) stroke_selector_.load_v11(ToVec(LookupMeta(md, alloc, "ft48_v11_low_cells")));
     stroke_selector_.set_reachable(reachable_);
     smooth_forehands_ = reachable_ || architecture == "dual_body_mlp_causal_six_v7";
     stroke_selector_.set_adaptive(smooth_forehands_ || architecture == "dual_body_mlp_causal_six_v6");
@@ -2825,6 +2827,8 @@ class PpOnnxPolicy {
       if (!std::isfinite(ball_clock_followthrough_s_) || ball_clock_followthrough_s_ <= 0.0)
         throw std::runtime_error("rally post-strike duration must be finite and positive");
     }
+    if (v11_ && (!continue_recovery_reference_ || std::abs(ball_clock_followthrough_s_ - .12) > 1e-8))
+      throw std::runtime_error("V11 needs the natural recovery tail and 120 ms follow-through");
     if (!deploy_cfg_path.empty()) {
       BindDeployConfig_(model_path, deploy_cfg_path);
     }
@@ -3510,6 +3514,7 @@ class PpOnnxPolicy {
   int causal_clear_packets() const { return causal_clear_; }
   bool mixed_six() const { return mixed_six_; }
   bool reachable() const { return reachable_; }
+  bool v11() const { return v11_; }
   bool smooth_forehands() const { return smooth_forehands_; }
   bool adaptive_strokes() const { return stroke_selector_.adaptive(); }
   bool verified_strokes() const { return stroke_selector_.enabled(); }
@@ -3960,7 +3965,7 @@ class PpOnnxPolicy {
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
   VerifiedStrokeSelector stroke_selector_;
-  bool smooth_forehands_ = false, reachable_ = false;
+  bool smooth_forehands_ = false, reachable_ = false, v11_ = false;
   bool mixed_six_ = false, staged_six_ = false, early_prepare_ = false;
   Eigen::VectorXd style_switch_leads_;
   int style_clear_ = 0;

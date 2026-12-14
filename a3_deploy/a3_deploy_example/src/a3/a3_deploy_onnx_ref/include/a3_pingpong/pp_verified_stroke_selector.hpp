@@ -1,11 +1,19 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
 
 namespace a3_pingpong {
+
+inline bool v11_revision_allowed(double current, double proposed, bool paired_opposite) {
+  return std::isfinite(current) && current >= .04 - 1e-8 &&
+         std::isfinite(proposed) && proposed > 0. &&
+         (paired_opposite ? proposed >= .04 : std::abs(proposed - current) <= .060 + 1e-9);
+}
 
 // Preorder tree fitted on public commands. Leaves contain zero-based stroke families.
 class VerifiedStrokeSelector {
@@ -43,6 +51,19 @@ class VerifiedStrokeSelector {
 
   void set_adaptive(bool active) { adaptive_ = active; }
   void set_reachable(bool active) { reachable_ = active; }
+  template <typename Values>
+  void load_v11(const Values& keys) {
+    if (keys.size() != 22) throw std::invalid_argument("Invalid V11 cell count");
+    std::vector<int> cells;
+    for (int k = 0; k < keys.size(); ++k) {
+      const double key = keys[k];
+      if (!(key >= 0 && key < 4032 && key == std::floor(key)) ||
+          (!cells.empty() && key <= cells.back()))
+        throw std::invalid_argument("Invalid V11 cell");
+      cells.push_back(static_cast<int>(key));
+    }
+    low_.swap(cells);
+  }
   bool adaptive() const { return adaptive_; }
   bool enabled() const { return !nodes_.empty(); }
   bool backhand_zone() const { return zone_; }
@@ -51,6 +72,20 @@ class VerifiedStrokeSelector {
     std::array<float, 5> x = {static_cast<float>(y), static_cast<float>(z),
         static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vz)};
     int family = leaf(x);
+    if (!low_.empty() && (family == 0 || family == 2)) {
+      // Match ft48_v11.low_cells exactly, including equality at float32 edges.
+      int key = 0;
+      auto append = [&](float value, std::initializer_list<float> edges) {
+        const auto bucket = std::upper_bound(edges.begin(), edges.end(), value) - edges.begin();
+        key = key * (1 + static_cast<int>(edges.size())) + static_cast<int>(bucket);
+      };
+      append(x[0], {-.575f, -.500f, -.425f});
+      append(x[1], {.79f, .87f, .95f});
+      append(x[2], {.5f, 1.1f, 1.7f, 2.3f, 2.9f});
+      append(x[3], {-.40f, 0.f, .40f, .80f, 1.20f});
+      append(x[4], {-.5f, 0.f, .5f, 1.f, 1.5f, 2.f});
+      if (std::binary_search(low_.begin(), low_.end(), key)) return 2;
+    }
     if (adaptive_ && !reachable_) {
       if (x[0] >= -.475f && x[0] < -.075f && x[1] >= 1.15f && family % 2 == 0) return 2;
       if (x[0] >= -.575f && x[0] < -.375f && x[1] < 1.15f && family % 2 == 1) return 1;
@@ -75,6 +110,7 @@ class VerifiedStrokeSelector {
 
   struct Node { int feature; double cut; int right; };
   std::vector<Node> nodes_;
+  std::vector<int> low_;
   bool adaptive_ = false, reachable_ = false;
   bool zone_ = false;
   float zone_lo_ = 0.f, zone_hi_ = 0.f, zone_z_ = 0.f, zone_mirror_ = 0.f;

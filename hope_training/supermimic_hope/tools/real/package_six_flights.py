@@ -162,7 +162,7 @@ def write_bank(shards, destination, stages, selector_sha, zone=()):
 
 def _init_worker(runs, output, digest, zone, cfg, old_stream, offset):
     global _inputs
-    _inputs = runs, output, StrokeSelector(digest, zone), zone, cfg, old_stream, offset
+    _inputs = runs, output, StrokeSelector(digest, zone, v11=cfg.get("v11", False)), zone, cfg, old_stream, offset
 
 
 def _worker(number):
@@ -196,7 +196,10 @@ def main():
     parser.add_argument("--adaptive", action="store_true", help="v6 short-notice and dual-zone receiver")
     parser.add_argument("--smooth-forehands", action="store_true", help="v7 spatial and preparation hysteresis")
     parser.add_argument("--reachable", action="store_true", help="v8 learned support and causal confidence")
+    parser.add_argument("--v11", action="store_true", help="Replay V11 locks and atomic revisions")
     args=parser.parse_args()
+    if args.v11:
+        args.reachable = True
     if args.reachable:
         args.smooth_forehands = True
     if args.smooth_forehands:
@@ -220,10 +223,15 @@ def main():
             old_stream.extend(z["rows"][z["match"]]+offset)
     old_stream=np.unique(old_stream)
     sel_sha=sha(REACHABLE_TREE if args.reachable else ADAPTIVE_TREE if args.adaptive else TREE)
-    selector=StrokeSelector(sel_sha, zone)
+    selector=StrokeSelector(sel_sha, zone, v11=args.v11)
+    if args.v11:
+        from supermimic_hope.core import ft48_v11
+        ft48_v11.receiver(cfg)
     stages={k:sha(runs/k/"manifest.json") for k in ("flights","ik")}
     if args.smooth_forehands:
         stages["receiver"] = "reachable-v8" if args.reachable else "smooth-v7"
+    if args.v11:
+        stages.update(receiver="v11", calibration_v11=sha(Path(ft48_v11.__file__)))
     context=dict(**stages,pack=sha(Path(__file__)),selector=sel_sha,calibration=sha(six.ASSETS/"contract_v2.json"),
                  timeline=sha(Path(timeline.__code__.co_filename)))
     stamp=output/"context.json"

@@ -104,7 +104,8 @@ def add_adaptive_teachers(rows, family, pairs, params, selector_digest, digest):
 
 class StrokeSelector:
     """Preorder tree on public HOME y, world z and requested world vx, vy, vz."""
-    def __init__(self, expected_digest, zone=()):
+    def __init__(self, expected_digest, zone=(), *, v11=False):
+        self.v11 = v11
         self.adaptive = mixed_six.sha(TREE) != expected_digest
         source = ADAPTIVE_TREE if self.adaptive else TREE
         self.reachable = self.adaptive and mixed_six.sha(source) != expected_digest
@@ -132,6 +133,9 @@ class StrokeSelector:
         if x.ndim != 2 or x.shape[1] != 5 or not np.isfinite(x).all():
             raise ValueError("Expected finite public y, z and three target velocity components")
         family = self._tree(x)
+        if getattr(self, "v11", False) and zone:
+            from .ft48_v11 import route
+            family = route(x, family)
         if self.adaptive and not self.reachable and zone:
             high, low = preferred_zones(x)
             family[high & (family % 2 == 0)] = 1

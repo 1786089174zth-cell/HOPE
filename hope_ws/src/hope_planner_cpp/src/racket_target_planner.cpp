@@ -204,7 +204,7 @@ void RacketTargetPlanner::check_net_clearance(const ReturnPrediction& prediction
 }
 
 RacketCommand RacketTargetPlanner::plan(const StrikeTarget& strike, const Vec3& target_land,
-                                      double delta_t_flight_s) const noexcept {
+                                      double delta_t_flight_s, double speed_scale) const noexcept {
   RacketCommand command;
   command.position = strike.ball_position;
   command.strike_source_time_s = strike.strike_source_time_s;
@@ -218,14 +218,32 @@ RacketCommand RacketTargetPlanner::plan(const StrikeTarget& strike, const Vec3& 
     command.reason = "full_return_input_invalid";
     return command;
   }
-  bool found = false;
+  if (config_.ft48_v11) {
+    if (!std::isfinite(speed_scale) || speed_scale <= 0.) {
+      command.reason = "hit_speed_scale_invalid";
+      return command;
+    }
+    command.applied_speed_scale = speed_scale;
+  }
+  bool found = false, solved = false;
   for (std::size_t attempt = 0; attempt <= config_.return_alternative_flight_times.size(); ++attempt) {
     const double duration = attempt == 0 ? delta_t_flight_s : config_.return_alternative_flight_times[attempt - 1];
     Vec3 racket_velocity;
     ReturnPrediction prediction;
     if (!solve_racket(strike, target_land, duration, racket_velocity, prediction)) continue;
+    solved = true;
+    if (config_.ft48_v11 && speed_scale != 1.) {
+      racket_velocity *= speed_scale;
+      prediction = evaluate_return(strike, racket_velocity);
+    }
     bool clear = false, bypass = false;
     check_net_clearance(prediction, clear, bypass);
+    if (config_.ft48_v11) {
+      const auto& land = prediction.bounce_position;
+      if (!prediction.valid || !clear || bypass ||
+          !(land.x() > table_.net_x && land.x() < table_.net_x + .5 * table_.length &&
+            land.y() > table_.y_max - table_.width && land.y() < table_.y_max)) continue;
+    }
     if (!found || clear) {
       command.velocity = racket_velocity;
       command.normal = prediction.racket_normal;
@@ -241,7 +259,7 @@ RacketCommand RacketTargetPlanner::plan(const StrikeTarget& strike, const Vec3& 
     }
     if (clear) break;
   }
-  if (!found) command.reason = "full_return_solve_failed";
+  if (!found) command.reason = solved ? "no_legal_return_after_scale" : "full_return_solve_failed";
   return command;
 }
 

@@ -64,6 +64,23 @@ def main(argv=None):
                 export_architecture = "dual_body_mlp_causal_six_v5"
             if meta.get("verified_stroke_backhand_zone", "") != selector.metadata_zone():
                 raise SystemExit("Bundle forced-backhand zone differs from checkpoint")
+    if task.get("v11_packets"):
+        import json
+        from supermimic_hope.core.ft48_v11 import receiver, LOW
+        from supermimic_hope.core.causal_stream import contract_file
+        from supermimic_hope.core import mixed_six
+        export_architecture = "dual_body_mlp_causal_six_v11"
+        planner = json.loads((onnx_path.parents[1] / "planner/mixed_six.json").read_text())
+        if (planner["hope_planner"]["ros__parameters"].get("ft48_v11") is not True
+                or meta.get("hitter_pingpong_rally_post_strike_s") != "0.1200"
+                or meta.get("hitter_pingpong_recovery_reference_contract") != "old_ball_tail_until_arrival_v1"):
+            raise SystemExit("V11 planner or recovery profile mismatch")
+        contract = receiver(json.loads(contract_file(mixed_six.ASSETS, True).read_text()))
+        if meta.get("ft48_v11_low_cells") != ",".join(map(str, LOW)):
+            raise SystemExit("V11 low-zone selector mismatch")
+        for key in ("style_lock_lead_s", "pose_lock_lead_s", "style_switch_lead_s"):
+            if meta.get("causal_" + key) != ",".join(map(str, np.ravel(contract[key]))):
+                raise SystemExit(f"V11 clock mismatch: {key}")
     if meta.get("supermimic_actor_architecture", "single") != export_architecture:
         raise SystemExit("Bundle actor architecture differs from checkpoint")
     stream = payload["config"]["task"].get("planner_replay_probability", 0) > 0

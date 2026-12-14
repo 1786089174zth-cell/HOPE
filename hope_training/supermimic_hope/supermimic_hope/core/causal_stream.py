@@ -103,7 +103,11 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                 and bounds[2] - margin <= y <= bounds[3] + margin
                 and bounds[4] - margin <= z <= bounds[5] + margin
             )
-            supported = in_bounds and not frozen
+            atomic = cfg.get("v11", False)
+            # Never splice a newer position and velocity onto a clipped old clock.
+            # Opposite-side revisions have a separate adjacent-pair test below.
+            jump = packet[9] and abs(event[4] - packet[6]) > .060 + 1e-9
+            supported = in_bounds and not frozen and not (atomic and jump)
             if confirm_locked_revisions and packet[8] and packet[10]:
                 opposite = packet[8] != side
                 prev = pending
@@ -132,7 +136,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
                                 packet[:3] = [cfg["plane_x"], y, z]
                                 packet[6] += np.clip(event[4] - packet[6], -.060, .060)
                             decision = "confirm"
-                        elif frozen and remaining >= .120 - 1e-9 and event[4] - packet[6] >= .080 - 1e-9:
+                        elif not atomic and frozen and remaining >= .120 - 1e-9 and event[4] - packet[6] >= .080 - 1e-9:
                             # The old deadline closed the gate early. Reopen only the clock;
                             # later packets still pass the normal position and velocity gates.
                             packet[6] += .060
@@ -141,7 +145,7 @@ def timeline(events, cfg, first_only=False, immediate=False, ticks=140, dt=0.02,
             else:
                 pending = None
             if supported and packet[8] in (0, side):
-                stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] else event[4]
+                stamp = (packet[6] + np.clip(event[4] - packet[6], -0.06, 0.06)) if packet[9] and not atomic else event[4]
                 if adaptive and not packet[10]:
                     revision = end if revision_ids is None else int(revision_ids[end - 1])
                     # A confidence pair must describe the same physical interception.
@@ -260,6 +264,9 @@ class CausalBank:
         cfg = json.loads(contract_file(mixed_six.ASSETS if mixed else DATA, revised).read_text())
         cfg["smooth_forehands"] = smooth_forehands
         cfg["reachable"] = getattr(selector, "reachable", False)
+        if getattr(selector, "v11", False):
+            from .ft48_v11 import receiver
+            receiver(cfg)
         pose_count = len(cfg.get("pose_lock_lead_s", [None]))
         pose_tables = [[] for _ in range(pose_count)]
         pose_locks = [[] for _ in range(pose_count)]

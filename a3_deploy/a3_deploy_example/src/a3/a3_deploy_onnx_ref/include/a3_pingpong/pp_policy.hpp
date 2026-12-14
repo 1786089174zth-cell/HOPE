@@ -464,6 +464,8 @@ class PpPolicy {
         leg_clamp_rad_(cfg.leg_clamp_rad), leg_smooth_alpha_(cfg.leg_smooth_alpha),
         last_action_(Eigen::VectorXd::Zero(kNumJoints)) {
     if (onnx_.dual_planner_stream()) {
+      if (onnx_.v11() && cfg_.vel_cmd_box_center)
+        throw std::invalid_argument("V11 needs the complete planner velocity command");
       cfg_.stream_target = cfg_.stream_shared_home = cfg_.stream_time = true;
       cfg_.stream_tts_floor_s = 0.04;
     } else if (const char* stream_floor = std::getenv("HOPE_STREAM_FLOOR_S")) {
@@ -1691,8 +1693,9 @@ class PpPolicy {
       if ((home_preempt && planner_followthrough_complete(
                                tg.time_to_strike,
                                onnx_.hitter_pingpong_post_contact_rearm_s())) ||
-          (!home_preempt && planner_native_clip_end_complete(
-                                reference_time_to_strike, completion_tts))) {
+          (!home_preempt && (onnx_.v11()
+              ? reference_time_to_strike <= completion_tts + 1e-8
+              : planner_native_clip_end_complete(reference_time_to_strike, completion_tts)))) {
         if ((onnx_.uses_build2_rapid_preempt_contract() ||
              onnx_.uses_ball_clock_followthrough()) &&
             !CompleteSchema22FrozenFlight_(
@@ -5905,7 +5908,8 @@ class PpPolicy {
     const double public_tts = (onnx_.uses_late_reveal_raw_tts_contract()
                                    ? planner_actor_tts0_ : planner_tts0_) - t;
     const double freeze_tts = onnx_.dual_planner_stream() ? public_tts : planner_tts0_ - t;
-    const bool frozen = freeze_tts < cfg_.stream_tts_floor_s;
+    const bool frozen = freeze_tts < cfg_.stream_tts_floor_s - (onnx_.v11() ? 1e-8 : 0.);
+    if (onnx_.v11() && frozen) return;
     const bool check_pair = (onnx_.adaptive_strokes() || confirm_locked_revisions_) && onnx_.verified_strokes() &&
                             causal_locked_ && causal_style_code_ && new_revision;
     if (frozen && !(check_pair && cfg_.stream_time)) return;
@@ -5951,6 +5955,7 @@ class PpPolicy {
     // velocity command out of the trained envelope (keep the engage-gated value instead).
     if (!cfg_.vel_cmd_box_center && hp_vel_box_set_ && !vel_in_hp_box_(c, vel_w)) return;
     const bool coherent = opposite && check_pair && (onnx_.adaptive_strokes() || coherent_locked_target_);
+    if (onnx_.v11() && !v11_revision_allowed(public_tts, snap.control_time_to_strike_s, coherent)) return;
     if (coherent && (!cfg_.stream_time || cfg_.vel_cmd_box_center ||
         snap.control_time_to_strike_s < cfg_.stream_tts_floor_s ||
         (hp_vel_box_set_ && !vel_in_hp_box_(clip_id_from_swing_sign(causal_last_sign_), vel_w)))) return;
@@ -5984,7 +5989,8 @@ class PpPolicy {
         snap.control_time_to_strike_s > 0.0) {
       // Both clocks follow the same deadline. A confirmed complete target carries its own time.
       const double delta = snap.control_time_to_strike_s - public_tts;
-      clock_shift = coherent ? delta : std::clamp(delta, -cfg_.stream_time_max_shift_s, cfg_.stream_time_max_shift_s);
+      clock_shift = (coherent || onnx_.v11()) ? delta :
+          std::clamp(delta, -cfg_.stream_time_max_shift_s, cfg_.stream_time_max_shift_s);
       planner_tts0_ += clock_shift;
       planner_actor_tts0_ += clock_shift;
       planner_frozen_strike_time_ = snap.cmd.strike_time;

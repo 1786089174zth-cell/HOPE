@@ -207,6 +207,36 @@ TEST(TrajectoryAndStage3, DisabledIncomingMagnusRetainsSpinForFullReturn) {
   EXPECT_GT((with_spin.bounce_position - zero.bounce_position).norm(), 1e-3);
 }
 
+TEST(TrajectoryAndStage3, V11ValidatesThePublishedVelocityAndFarHalf) {
+  BallPhysics physics;
+  PlannerConfig config;
+  load_return_physics_yaml(std::string(HOPE_PLANNER_CONFIG_DIR) + "/return_physics.yaml",
+                           physics, config);
+  StrikeTarget strike;
+  strike.valid = true;
+  strike.ball_position = Vec3(.1, -.7, .3);
+  strike.ball_velocity = Vec3(-2., .2, -1.);
+  const Vec3 target(2.2, -.7, 0.);
+  const auto original = RacketTargetPlanner(physics, config, {}).plan(strike, target, .5);
+  ASSERT_TRUE(original.valid);
+  config.ft48_v11 = true;
+  const RacketTargetPlanner planner(physics, config, {});
+  const auto command = planner.plan(strike, target, .5, 1.03);
+  ASSERT_TRUE(command.valid) << command.reason;
+  EXPECT_DOUBLE_EQ(command.applied_speed_scale, 1.03);
+  EXPECT_TRUE(command.velocity.isApprox(original.velocity * 1.03));
+  const auto check = planner.evaluate_return(strike, command.velocity);
+  EXPECT_TRUE(check.valid && command.clears_net);
+  EXPECT_EQ(command.predicted_landing, check.bounce_position);
+  EXPECT_EQ(command.outgoing_ball_velocity, check.outgoing_velocity);
+  EXPECT_EQ(command.normal, check.racket_normal);
+  EXPECT_FALSE(planner.plan(strike, target, .5, 0.).valid);
+  EXPECT_FALSE(planner.plan(strike, target, .5, 8.).valid);
+  EXPECT_FALSE(planner.plan(strike, Vec3(2.2, .2, 0.), .5).valid);
+  config.return_net_clearance_margin = 3.;
+  EXPECT_FALSE(RacketTargetPlanner(physics, config, {}).plan(strike, target, .5).valid);
+}
+
 TEST(TrajectoryAndStage3, CompensatesTopBackAndBothSideSpinsAtFirstBounce) {
   BallPhysics physics;
   PlannerConfig config;

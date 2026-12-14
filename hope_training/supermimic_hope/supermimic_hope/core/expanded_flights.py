@@ -20,7 +20,7 @@ def file_sha(path):
 
 
 class ExpandedFlights:
-    def __init__(self, digest, selector_digest, zone=(), smooth_forehands=False, reachable=False):
+    def __init__(self, digest, selector_digest, zone=(), smooth_forehands=False, reachable=False, v11_delta=""):
         base = Path(os.environ.get("HOPE_EXPANDED_PLANNER_BANK", Path.home() / ".cache/hope/planner-flights"))
         path = base / "manifest.json"
         if file_sha(path) != digest:
@@ -48,10 +48,15 @@ class ExpandedFlights:
             if file_sha(path) != meta["sha256"][key]:
                 raise ValueError(f"Expanded flight data failed verification: {path}")
             self.data[key] = np.load(path, mmap_mode="c", allow_pickle=False)
+        if v11_delta:
+            from .ft48_v11 import apply_packets
+            apply_packets(self.data, digest, v11_delta)
         d = self.data
         rows, parents, codes = d["row"], d["parent"], d["codes"]
         n = len(rows)
-        if (n != meta["totals"]["added"] or len(np.unique(rows)) != n or len(np.unique(parents)) != meta["totals"]["parents"]
+        totals = dict(added=164763, parents=67496) if v11_delta else meta["totals"]
+        if (n != totals["added"] or len(np.unique(parents)) != totals["parents"]
+                or len(np.unique(rows)) != n
                 or any(len(x) != n for x in d.values()) or ((parents * 2654435761 % 2**32) % 5 == 0).any()
                 or codes.ndim != 2 or ((codes < 0) | (codes > 5)).any() or d["parameters"].shape != (n, 6, 17)):
             raise ValueError("Invalid expanded row identities, split or action labels")

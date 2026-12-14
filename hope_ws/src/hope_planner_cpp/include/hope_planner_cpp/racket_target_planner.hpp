@@ -20,7 +20,7 @@ class RacketTargetPlanner {
  public:
   RacketTargetPlanner(BallPhysics physics, PlannerConfig config, TableParams table);
   RacketCommand plan(const StrikeTarget& strike, const Vec3& target_land,
-                     double delta_t_flight_s) const noexcept;
+                     double delta_t_flight_s, double speed_scale = 1.) const noexcept;
   // The inverse and qualification use this same full forward physics path.
   ReturnPrediction evaluate_return(const StrikeTarget& strike,
                                    const Vec3& racket_velocity) const noexcept;

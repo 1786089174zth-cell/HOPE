@@ -32,7 +32,7 @@ def main(argv=None):
     parser.add_argument('--check-only', action='store_true', help='Verify inputs without starting training')
     parser.add_argument('--recipe', type=Path, default=RECIPE, help='Fresh recipe JSON (default: the coherent s17 run)')
     parser.add_argument("--smoke", action="store_true", help="Exercise updates and graph replay in eight iterations")
-    parser.add_argument("--large", action="store_true", help="v8 only. Use 6144 environments and the original batches")
+    parser.add_argument("--large", action="store_true", help="V8 and later. Use 6144 environments and the original batches")
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if output.exists():
@@ -56,7 +56,20 @@ def main(argv=None):
     # Training itself validates every array via the task constructor. Preflight uses the same loader.
     if args.check_only:
         ExpandedFlights(cfg.task.expanded_planner_sha256, cfg.task.verified_selector_sha256,
-                        cfg.task.verified_backhand_zone, cfg.task.smooth_forehands, cfg.task.reachable)
+                        cfg.task.verified_backhand_zone, cfg.task.smooth_forehands, cfg.task.reachable,
+                        cfg.task.v11_packets)
+    if cfg.task.v11_packets and file_sha(ASSETS / 'v11_targets.npz') != cfg.task.v11_targets:
+        raise ValueError("V11 training target checksum mismatch")
+    if cfg.task.v11_packets:
+        from supermimic_hope.core import mixed_six
+        # A sparse checkout may contain the expansion but omit the original
+        # flights. Catch this before allocating any GPU buffers.
+        if file_sha(mixed_six.FT48) != mixed_six.FT48_SHA:
+            raise ValueError("V11 FT48 source checksum mismatch")
+        if args.check_only:
+            for name in json.loads((ASSETS / "contract.json").read_text())["flight_sha256"]:
+                with mixed_six.flight_archive(name):
+                    pass
     if cfg.task.verified_selector_sha256:
         selector = StrokeSelector(cfg.task.verified_selector_sha256, cfg.task.verified_backhand_zone)
         if selector.reachable != cfg.task.reachable or (selector.reachable and (
@@ -89,6 +102,10 @@ def main(argv=None):
                    training_teacher=str(teacher), waist=cfg.task.stroke_waist_imitation,
                    ft48_angle_and_action=cfg.task.ft48_angle_and_action,
                    receiver={k:os.environ[k] for k in ('HOPE_EXPERIMENT_TWO_PACKET','HOPE_COHERENT_TWO_PACKET')})
+    if cfg.task.v11_packets:
+        receipt.update(v11_packets=cfg.task.v11_packets, v11_targets=cfg.task.v11_targets,
+                       contact_face_weight=cfg.task.contact_face_weight, recovery_weight=cfg.task.recovery_weight,
+                       waist_overspeed=cfg.task.waist_overspeed)
     if args.check_only:
         print(json.dumps(dict(preflight=True, **receipt), indent=2), flush=True)
         return

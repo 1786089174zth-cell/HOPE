@@ -466,6 +466,9 @@ class TaskCfg:
     refined_ik_sha256: str = ""
     short_ready_sha256: str = ""
     timing_ik_sha256: str = ""
+    v11_packets: str = ""
+    v11_targets: str = ""
+    contact_face_weight: float = 0.
     professor_timing: bool = False  # v10, ordinary forehand clock for 3 and 5
     shared_ik_sha256: str = ""
     shared_forehands: bool = False  # v9 short-clock 3/5 preparation
@@ -753,7 +756,8 @@ def _masked_landing(point, velocity, spin, active, *, check_net):
     return xy, clearance, landed
 
 
-def contacted_return(ball, incoming, spin, tts, previous, current, dt, *, physical_details=False):
+def contacted_return(ball, incoming, spin, tts, previous, current, dt, *, physical_details=False,
+                     impact=None):
     """Swept disc contact within one control step and its PPQ004 outgoing flight.
     A smooth legal-landing margin supplies gradient only after a physical face crossing.
     """
@@ -778,6 +782,8 @@ def contacted_return(ball, incoming, spin, tts, previous, current, dt, *, physic
     hit = (d0 >= 0) & (d1 < 0) & (radial <= .085) & (tts.abs() <= .10)
     omega = torch.cross(normal,(n1-n0)/dt,dim=-1)
     surface = torch.lerp(previous[1],rv,alpha) + torch.cross(omega,tangent,dim=-1)
+    if impact is not None:
+        impact.extend((normal, surface))
     vo, wo = paddle_contact(incoming+accel*(age-dt+alpha*dt),surface,normal,spin,with_spin=True)
     net = .58+1.37
     xy, clearance, landed = _masked_landing(point, vo, wo, hit, check_net=True)
@@ -943,6 +949,11 @@ class FourStrokeTask:
         self.hold_ref[13 + NJ:] = 0.0
         self.short_ready_rows = None
         self.notice_mix = 0.  # offline verifiers can disable the fixed notice curriculum
+        self.certified_mix = self.rally_mix = 0.
+        if cfg.v11_packets or cfg.v11_targets or cfg.contact_face_weight:
+            if not (cfg.v11_packets and cfg.v11_targets and cfg.professor_timing and cfg.reachable
+                    and self.early_prepare and not cfg.fixed_notice_weights and 0 < cfg.contact_face_weight <= 5):
+                raise ValueError("V11 requires the V10 references, both V11 patches and contact shaping")
         if cfg.professor_timing and (not cfg.shared_forehands or not self.mixed_six
                                      or any(cfg.minimum_lead[f] != .50 for f in (2, 4))):
             raise ValueError("Standing timing needs V9 teachers and the ordinary forehand clock")
@@ -1058,7 +1069,8 @@ class FourStrokeTask:
                 if cfg.expanded_planner_sha256 and cfg.planner_replay_split == "train":
                     from .expanded_flights import ExpandedFlights
                     expansion = ExpandedFlights(cfg.expanded_planner_sha256, cfg.verified_selector_sha256,
-                                                cfg.verified_backhand_zone, cfg.smooth_forehands, cfg.reachable)
+                                                cfg.verified_backhand_zone, cfg.smooth_forehands, cfg.reachable,
+                                                cfg.v11_packets)
                     added = len(expansion.data["row"])
                     order = np.argsort(np.concatenate((raw, expansion.data["row"])))
                     bank, raw, family, pairs, params, train_eligible = expansion.merge_questions(
@@ -1093,6 +1105,24 @@ class FourStrokeTask:
                     if len(rejected):
                         print(f"[V9 IK] excluding {len(rejected)} fixed draws from training", flush=True)
                         train_eligible[rejected] = False
+                if cfg.v11_packets:
+                    from .ft48_v11 import fixed_targets
+                    # Apply the hash-bound V10 patches in their original order first.
+                    self.selector.v11 = True
+                    nfix = self.professor_count
+                    family[:nfix], trust, original = fixed_targets(
+                        cfg, raw, bank, nfix, self.selector, train_eligible, pairs)
+                    self.direction_trust = torch.tensor(trust, **f32)
+                    chosen = pairs[keep, family]
+                    teacher = chosen != 0
+                    if self.short_ready_rows is not None:
+                        self.short_ready_rows = [
+                            rows[torch.as_tensor((family == f) & train_eligible & original, device=dev)[rows]]
+                            for f, rows in enumerate(self.short_ready_rows)]
+                        if not all(len(rows) for rows in self.short_ready_rows):
+                            raise ValueError("V11 lost a certified short pool")
+                        self.short_ready_mask.zero_()
+                        self.short_ready_mask[torch.cat(self.short_ready_rows)] = True
                 self.teacher_pairs = torch.as_tensor(pairs, device=dev)
                 self.teacher_params = torch.as_tensor(params, device=dev)
                 adapter.update(waist=params[chosen, :3], delta_q=params[chosen, 3:10], delta_dq=params[chosen, 10:])
@@ -1183,6 +1213,11 @@ class FourStrokeTask:
             v, w = paddle_contact(self.q_vin, self.q_vel, normal, self.q_spin, with_spin=True)
             self.physical_aim = _masked_landing(self.q_pos, v, w, torch.ones_like(v[:,0], dtype=torch.bool),
                                                 check_net=True)[0]
+            if cfg.v11_packets:
+                # Unresolved demonstrations retain their incoming ball and legal test.
+                # Their invalid nominal landing must not attract the policy off the table.
+                center = self.physical_aim.new_tensor([2.635, -.34])
+                self.physical_aim = torch.where(self.direction_trust[:, None] > 0, self.physical_aim, center)
         self.timing_aim = None
         if not math.isfinite(cfg.range_keepout_lookahead_s) or cfg.range_keepout_lookahead_s < 0:
             raise ValueError("range_keepout_lookahead_s must be finite and nonnegative")
@@ -1417,12 +1452,16 @@ class FourStrokeTask:
                 self._m["style_locks"] = z(4)
                 if self.early_prepare:
                     self._m["contact_commands"] = z(self.family_count, 3)
+                    if cfg.v11_packets:
+                        self._m["impact_angles"] = z(4)
+                        self._m["early_handoffs"] = z(1)
         if cfg.retime_probability > 0:  # per (earlier, unmoved, later): strikes, hits, racket along the velocity, landing, position
             self._m["retime"] = z(5, 3)
         if self.causal is not None:
             self._m["causal_counts"] = z(8)
         self._stroke_table = z(N)  # deepest table penetration since the announcement
         self.max_step_reward = self.dt * (sum(TRACK_WEIGHTS.values()) + cfg.racket_position
+                                          + cfg.contact_face_weight
                                           + cfg.racket_velocity + cfg.racket_normal + cfg.racket_drive
                                           + cfg.return_velocity + cfg.landing + cfg.racket_steady + (cfg.ball_proximity + cfg.stroke_imitation if self.revised else 0.)
                                           + cfg.stroke_waist_imitation + cfg.feet_position + cfg.feet_height + cfg.root_height
@@ -1452,12 +1491,15 @@ class FourStrokeTask:
             self.teacher_share = 1. - .5 * fraction
             if self.cfg.fixed_notice_weights:
                 self.notice_mix = fraction
+            if self.cfg.v11_packets and self.cfg.planner_replay_split == "train":
+                from .ft48_v11 import curriculum
+                self.notice_mix, self.certified_mix, self.rally_mix = curriculum(iteration)
             if self.cfg.face_final_std:
                 alpha = min(1., max(0., iteration / self.cfg.face_decay_steps))
                 self.face_width.fill_((1.-alpha)*self.cfg.racket_normal_std + alpha*self.cfg.face_final_std)
 
     def _new_mixed_question(self, ids):
-        """Draw unchanged FT48 commands or observed native flights; pose adapters are optional."""
+        """Draw FT48 commands or observed native flights with optional pose adapters."""
         n = len(ids)
         if self.family_weights is None:
             family = self._randint(0, self.family_count - 1, n)
@@ -1482,6 +1524,9 @@ class FourStrokeTask:
         stream = self._rand(n) < self.cfg.causal_stream_probability
         row = torch.where(stream, self.causal.rows[trace], row)
         fixed = self.q_lead[row]
+        if self.cfg.v11_packets and self.cfg.planner_replay_split == "train":
+            from .ft48_v11 import delayed_lead
+            fixed = delayed_lead(fixed, family, self._rand(n), self.notice_mix, self._randint(1, 3, n))
         if self.cfg.fixed_notice_weights and self.cfg.planner_replay_split == "train":
             # Delay a fixed announcement only. Never disclose an unavailable future prediction.
             bucket = torch.searchsorted(self.notice_cdf, self._rand(n), right=True)
@@ -1491,7 +1536,8 @@ class FourStrokeTask:
             # Cap reuse of the small certified library. Never retime a recorded flight.
             draw = self._rand(n)
             for f, pool in enumerate(self.short_ready_rows):
-                short = ~stream & (family == f) & (draw < .02*self.notice_mix)
+                chance = self.certified_mix if self.cfg.v11_packets else .02*self.notice_mix
+                short = ~stream & (family == f) & (draw < chance)
                 row = torch.where(short, pool[(ball_draw * len(pool)).long()], row)
                 fixed = torch.where(short, .16, fixed)
         lead = torch.where(stream, self.causal.start[trace], fixed)
@@ -1681,6 +1727,12 @@ class FourStrokeTask:
         arrival = torch.where(self._rand(n) < cfg.dwell_probability, self._randint(*cfg.dwell_steps, n), arrival)
         self.wait = torch.where(schedule, arrival, self.wait)
         arrived = (self.wait == 0) & ~held
+        if self.rally_mix:
+            # Keep the body state, policy history and actuation queue. Only
+            # replace the exogenous question, once, after the old hit window.
+            fast = (self.k == STRIKE_FRAME + 7) & ~held & (self._rand(n) < self.rally_mix)
+            arrived = arrived | fast
+            self._m["early_handoffs"] += fast.sum()
         self.wait = torch.where(self.wait > 0, self.wait - 1, self.wait)
         self.k = self.k.clamp(max=LAST_FRAME)
         ids = arrived.nonzero().flatten()
@@ -2176,6 +2228,8 @@ class FourStrokeTask:
                                           goal_visible=(~startup & (~active | visible)).float(),
                                           side_preparing=pending.float(), flight_serial=self.flight_serial.clone(),
                                           prior_contact=self.ball_outcomes[:,0].float(), return_aim=self.physical_aim[row])
+                        if self.cfg.v11_packets:
+                            self._tape["direction_trust"] = self.direction_trust[row]
             if self.timing_aim is not None:
                 self._tape["timing_aim"] = self.timing_aim[row]
             if self.cfg.ft48_angle_and_action:
@@ -2327,7 +2381,7 @@ class FourStrokeTask:
         return tuple(x.reshape(*ref.shape[:-1], *x.shape[1:]) for x in flat)
 
     def reward(self, s, a, a_prev, tape, detail=False, ref_bodies=None, a_prev2=None, s_prev=None, q_exec=None,
-               body_joints=None, contact_window=None):
+               body_joints=None, contact_window=None, previous_tape=None):
         """Reward of reaching ``s`` with action ``a`` under the tape of the reached tick (dt-scaled).
         ``a_prev2`` is the action before ``a_prev``; without it the second-difference term is zero.
         ``s_prev`` and ``q_exec`` are the state the tick started from and the PD target it ran with: the torque
@@ -2496,6 +2550,9 @@ class FourStrokeTask:
             from .stroke_window import recovery_phase
 
             phase = recovery_phase(-tts) * (1.0 - tape["in_hold"])
+            if cfg.v11_packets:
+                # Let the full +/-100 ms impact stencil finish before braking.
+                phase = recovery_phase(-tts - .08) * (1.0 - tape["in_hold"])
             rate = s[:, 13 + NJ + self.stroke_joints]
             # Allowed residual speed decreases smoothly; no pressure to brake at impact.
             over = (rate.abs() / self.stroke_speed - (1.0 - 0.85 * phase[:, None])).clamp_min(0)
@@ -2507,6 +2564,13 @@ class FourStrokeTask:
             terms["follow_through"] = -cfg.recovery_weight * phase * (
                 (torch.sqrt(1 + over.square()) - 1).mean(-1)
                 + (torch.sqrt(1 + err.square()) - 1).mean(-1))
+            if cfg.v11_packets:
+                # Reward progress back toward a playable waist/arm configuration;
+                # the gate drops as soon as the next stroke takes over.
+                ready = self.hold_ref[13 + self.stroke_joints]
+                residual = q[:, self.stroke_joints] + .08 * rate - ready
+                terms["ready_return"] = -cfg.recovery_weight * phase * (
+                    torch.sqrt(1. + (residual / .35).square()) - 1.).mean(-1)
         feet = self.track[self.feet]
         slip = (bodies[3][:, feet, :2] - ref_bodies[3][:, feet, :2]).square().sum(-1).mean(-1)
         terms["feet_slip"] = cfg.feet_slip * tape["settled"] * torch.exp(-slip / cfg.feet_slip_std ** 2)
@@ -2563,20 +2627,34 @@ class FourStrokeTask:
                                                torch.clamp_min).abs() * self.keepout
             beyond = torch.maximum(beyond, projected)
         terms["range_keepout"] = cfg.range_keepout * (1 - torch.exp(-beyond.square().sum(-1) / cfg.range_keepout_std ** 2))
+        if cfg.v11_packets:
+            for key in ("racket_normal", "direct_face", "racket_velocity", "racket_drive",
+                        "direct_drive", "return_velocity", "racket_steady"):
+                if key in terms:
+                    terms[key] = terms[key] * tape["direction_trust"]
         hit = legal = None
+        impact_cos = None
         if "causal_flight" in tape and s_prev is not None and (self.revised or cfg.causal_return_weight or (detail and self.mixed_six)):
             previous = self.racket(self.kin(s_prev),tape["sign"])
             if contact_window is not None:
                 contact_window.append(torch.stack((*previous, rpos, rvel, physical_normal), dim=1))
             elif self.revised:
+                impact = [] if cfg.v11_packets else None
                 hit, legal, xy, gap = contacted_return(tape["tpos"], tape["vin"], tape["spin"], tts,
-                    previous, (rpos, rvel, physical_normal), self.dt, physical_details=True)
+                    previous, (rpos, rvel, physical_normal), self.dt, physical_details=True, impact=impact)
                 unplayed = ~tape["in_hold"].bool() & ~tape["prior_contact"].bool()
                 hit = hit & unplayed
                 legal = legal & hit
                 terms.update(physical_strike_terms(cfg, hit, legal, xy, tape["return_aim"], gap,
                                                    tts, tape["goal_visible"] * unplayed))
                 land_err = (xy - tape["return_aim"]).square().sum(-1)
+                if impact is not None:
+                    from .ft48_v11 import contact_bonus
+                    prev = previous_tape if previous_tape is not None else tape
+                    visible = prev["goal_visible"] * (prev["flight_serial"] == tape["flight_serial"])
+                    bonus, impact_cos = contact_bonus(*impact, prev["obs_tvel"],
+                        hit * visible * tape["direction_trust"], legal)
+                    terms["contact_face"] = cfg.contact_face_weight * bonus
             else:
                 hit, legal, quality = contacted_return(tape["tpos"], tape["vin"], tape["spin"], tts,
                                                       previous, (rpos, rvel, rnormal), self.dt)
@@ -2608,6 +2686,9 @@ class FourStrokeTask:
                     torque_ratio=demand.amax(-1),
                     range_excess=(((self.hard_lo - q).clamp_min(0) + (q - self.hard_hi).clamp_min(0)) * self.active).amax(-1))
         if self.mixed_six and hit is not None:
+            if impact_cos is not None:
+                info["impact_cos"] = impact_cos
+                info["impact_visible"] = visible
             info["physical_hit"] = hit & ~tape["in_hold"].bool()
             info["physical_legal"] = legal & ~tape["in_hold"].bool()
             if self.early_prepare:
@@ -2622,14 +2703,23 @@ class FourStrokeTask:
             return tape[field][:, 1:].transpose(0, 1).flatten(0, 1)
 
         if getattr(self.cfg, "mixed_six_revised", False):
+            impact = [] if getattr(self.cfg, "v11_packets", "") else None
             hit, legal, xy, gap = contacted_return(reached("tpos"), reached("vin"), reached("spin"),
-                reached("tts"), racket[:3], racket[3:], self.dt, physical_details=True)
+                reached("tts"), racket[:3], racket[3:], self.dt, physical_details=True, impact=impact)
             steps = len(contact_window)
             hit = (hit & ~reached("in_hold").bool()).reshape(steps, -1)
             serial = reached("flight_serial").reshape(steps, -1)
             unplayed = unplayed_steps(hit, serial, tape["prior_contact"][:, 1]).flatten() & ~reached("in_hold").bool()
             terms = physical_strike_terms(self.cfg, hit.flatten() & unplayed, legal, xy, reached("return_aim"), gap,
                                          reached("tts"), reached("goal_visible") * unplayed)
+            if impact is not None:
+                from .ft48_v11 import contact_bonus
+                def preceding(key):
+                    return tape[key][:, :-1].transpose(0, 1).flatten(0, 1)
+                visible = preceding("goal_visible") * (preceding("flight_serial") == reached("flight_serial"))
+                bonus, _ = contact_bonus(*impact, preceding("obs_tvel"),
+                    hit.flatten() * unplayed * visible * reached("direction_trust"), legal)
+                terms["contact_face"] = self.cfg.contact_face_weight * bonus
             return self.dt * sum(terms.values()).reshape(steps, -1)
         _, _, quality = contacted_return(reached("tpos"), reached("vin"), reached("spin"),
                                          reached("tts"), racket[:3], racket[3:], self.dt)
@@ -2706,6 +2796,11 @@ class FourStrokeTask:
                     angle = info["racket_cos"].clamp(-1, 1).acos().rad2deg()
                     m["contact_commands"] += samples.T.float() @ torch.stack(
                         (torch.ones_like(angle), angle, info["command_drive_mps"]), dim=1)
+                    if "impact_cos" in info:
+                        deg = info["impact_cos"].acos().rad2deg()
+                        active = info["physical_hit"] * info["impact_visible"]
+                        m["impact_angles"] += torch.stack((active, active*deg, active*(deg <= 10),
+                                                          active*(deg > 20))).sum(1)
             self.ball_outcomes[:,2] |= done
         fam = torch.nn.functional.one_hot(executed, self.family_count).float() * strike[:, None].float()
         pos, vel = info["racket_pos_err"], info["racket_vel_err"]
@@ -2820,6 +2915,18 @@ class FourStrokeTask:
                     out[f"{name}/contact_tick_face_err_deg"] = angle / count.clamp_min(1)
                     out[f"{name}/contact_tick_drive_mps"] = speed / count.clamp_min(1)
                 m["contact_commands"].zero_()
+                if "impact_angles" in m:
+                    out["rally/early_handoffs"] = m["early_handoffs"][0].clone()
+                    m["early_handoffs"].zero_()
+                    out["rally/handoff_probability"] = self.rally_mix
+                    out["ft48/notice_delay_probability"] = self.notice_mix
+                    out["ft48/certified_short_probability"] = self.certified_mix
+                    count, angle, tight, tail = m["impact_angles"].clone()
+                    out["impact/visible_contacts"] = count
+                    for key, value in (("angle_deg", angle), ("within_10", tight), ("over_20", tail)):
+                        if count > 0:
+                            out["impact/" + key] = value / count
+                    m["impact_angles"].zero_()
             for i, row in enumerate(m["stroke_sources"].clone()):
                 source = "stream" if i >= 6 else "ft48"
                 prefix = f"{source}/{self.family_names[i % 6]}"

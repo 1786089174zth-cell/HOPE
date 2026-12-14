@@ -70,6 +70,7 @@ struct PlannerConfig {
   int return_line_search_iterations = 0;
   int return_seed_iterations = 0;
   std::vector<double> return_alternative_flight_times;
+  bool ft48_v11 = false;
 };
 
 struct EstimatorConfig {
@@ -230,6 +231,7 @@ struct RacketCommand {
   bool bypasses_net_posts = false;
   bool valid = false;
   std::string reason = "not_run";
+  double applied_speed_scale = 1.;
 };
 
 // Transport provenance attached to a Laptop-produced immutable flight. These

@@ -129,7 +129,8 @@ class Trainer:
             s_next = sim.state()
             task.advance()
             nxt = task.tape()
-            reward, terms = task.reward(s_next, a, self.a_prev, nxt, detail=True, a_prev2=self.a_prev2, s_prev=s, q_exec=q_exec)
+            reward, terms = task.reward(s_next, a, self.a_prev, nxt, detail=True, a_prev2=self.a_prev2,
+                                        s_prev=s, q_exec=q_exec, previous_tape=tape)
             terminated = task.terminated(s_next, nxt)
             truncated = task.timed_out() & ~terminated
             done = terminated | truncated
@@ -315,6 +316,9 @@ class Trainer:
         if saved_arch != self.cfg.actor_architecture:
             raise ValueError(f"Checkpoint actor is {saved_arch!r}, configured actor is {self.cfg.actor_architecture!r}")
         previous_task = payload.get("config", {}).get("task", {})
+        if any(previous_task.get(k, "") != getattr(self.cfg.task, k, "")
+               for k in ("v11_packets", "v11_targets", "timing_ik_sha256")):
+            raise ValueError("Checkpoint has a different timing IK or V11 question bank")
         if (self.cfg.task.planner_replay_split == "train"
                 and previous_task.get("mixed_six_ik_sha256", "") != self.cfg.task.mixed_six_ik_sha256):
             raise ValueError("Cannot resume training with a different six-stroke IK sampling index")

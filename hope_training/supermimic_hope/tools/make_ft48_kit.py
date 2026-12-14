@@ -18,6 +18,7 @@ def files(bank, teachers):
     source = [ROOT/"train_ft48_v8.py", ROOT/"LICENSE", PKG/"train.py", PKG/"evaluate.py",
               PKG/"tools/train_coherent_fresh.py", PKG/"configs/ft48_reachable_fresh_s17.json",
               PKG/"configs/ft48_shared_fresh_s17.json", PKG/"configs/ft48_timing_fresh_s17.json",
+              PKG/"configs/ft48_v11_fresh_s17.json",
               PKG/"assets/general_questions_v1_g1234_urdf2_home058_split034.npz",
               *[base/(name+".npz") for name in ("stand_forehand", "stand_backhand", "step_backhand")],
               *six.glob("*.npz"), *six.glob("*.json"), *six.glob("flights/*/packets.npz"),

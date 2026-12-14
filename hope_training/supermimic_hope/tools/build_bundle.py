@@ -178,6 +178,13 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
             if config["task"].get("causal_contract_sha256") != contract_sha256(directory, revised, early_prepare):
                 raise ValueError("Causal bundle calibration differs from training")
             contract = json.loads(contract_file(directory, revised).read_text())
+            if config["task"].get("v11_packets"):
+                from supermimic_hope.core.ft48_v11 import receiver, LOW
+                receiver(contract)
+                updated["ft48_v11_low_cells"] = ",".join(map(str, LOW))
+                # Complete the old physical outcome at +120 ms. Keep the natural
+                # recovery tail until a fresh flight can take over next tick.
+                updated["hitter_pingpong_rally_post_strike_s"] = "0.1200"
             updated["supermimic_actor_architecture"] = architecture
             if mixed:
                 updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v1"
@@ -200,6 +207,8 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                         # A new name: Runners that predate the zone reject the model instead of using the plain tree.
                         updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v5"
                         updated["verified_stroke_backhand_zone"] = selector.metadata_zone()
+                if config["task"].get("v11_packets"):
+                    updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v11"
                 updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"
                 updated["supermimic_stroke_reference_sha256"] = config["task"]["motion_manifest_sha256"]
                 updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA
@@ -241,6 +250,8 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         official = json.loads(official_path.read_text())
         params = official["hope_planner"]["ros__parameters"]
         params.update(profile["hope_planner"]["ros__parameters"])
+        if config["task"].get("v11_packets"):
+            params["ft48_v11"] = True
         params.update(ball_y_filter_enabled=False, ball_y_filter_state_file="",
                       hit_speed_scale_state_file="", flight_time_state_file="")
         (output / "planner").mkdir()

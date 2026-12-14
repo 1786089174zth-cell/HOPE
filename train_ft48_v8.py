@@ -1,4 +1,4 @@
-"""Start FT48 from GitHub or the training kit. V8 is the default, with opt-in V9/V10 clocks."""
+"""Start FT48 from GitHub or the training kit. V8 is the default. Use --v11 for V11."""
 import argparse
 import hashlib
 import json
@@ -41,6 +41,7 @@ def prepare_checkout():
             f"/{pkg}/configs/ft48_reachable_fresh_s17.json", f"/{pkg}/configs/ft48_v8_requirements.txt",
             f"/{pkg}/docs/ft48_v8.md", f"/{six}/*.npz", f"/{six}/*.json",
             f"/{pkg}/configs/ft48_shared_fresh_s17.json", f"/{pkg}/configs/ft48_timing_fresh_s17.json", f"/{six}/flights/",
+            f"/{pkg}/configs/ft48_v11_fresh_s17.json", f"/{pkg}/docs/ft48_v11.md",
             "/"+ARCHIVE.relative_to(ROOT).as_posix(),
             f"/{base}/stand_forehand.npz", f"/{base}/stand_backhand.npz", f"/{base}/step_backhand.npz",
         ]
@@ -76,6 +77,8 @@ def main():
     parser.add_argument("--output", type=Path, help="Fresh output directory. Defaults to runs/<timestamp>")
     parser.add_argument("--large", action="store_true", help="6144 environments, requires more GPU memory")
     recipe_group = parser.add_mutually_exclusive_group()
+    recipe_group.add_argument("--v11", action="store_true",
+                              help="V10 motion and IK, V11 packet replay, contact and rally training")
     recipe_group.add_argument("--professor-timing", action="store_true",
                               help="Experimental V10 forehands using the standing stroke clock")
     recipe_group.add_argument("--shared-forehands", action="store_true",
@@ -114,6 +117,8 @@ def main():
     recipe = "ft48_shared_fresh_s17.json" if args.shared_forehands else "ft48_reachable_fresh_s17.json"
     if args.professor_timing:
         prefix, recipe = "ft48-v10-", "ft48_timing_fresh_s17.json"
+    if args.v11:
+        prefix, recipe = "ft48-v11-", "ft48_v11_fresh_s17.json"
     name = prefix + ("smoke-" if args.smoke else "") + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output = (args.output or ROOT/"runs"/name).resolve()
     options = [str(data/"bank"), str(output), "--recipe", str(PKG/"configs"/recipe)]
