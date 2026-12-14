@@ -1454,6 +1454,7 @@ class FourStrokeTask:
                     self._m["contact_commands"] = z(self.family_count, 3)
                     if cfg.v11_packets:
                         self._m["impact_angles"] = z(4)
+                        self._impact_deg = z(N).fill_(-1.)
                         self._m["early_handoffs"] = z(1)
         if cfg.retime_probability > 0:  # per (earlier, unmoved, later): strikes, hits, racket along the velocity, landing, position
             self._m["retime"] = z(5, 3)
@@ -1551,6 +1552,8 @@ class FourStrokeTask:
         self.wait[ids] = -1
         self._stroke_table[ids] = 0.
         self.ball_outcomes[ids] = False
+        if self.cfg.v11_packets:
+            self._impact_deg[ids] = -1.
         if self.revised:
             self.flight_serial[ids] += 1
 
@@ -2793,14 +2796,16 @@ class FourStrokeTask:
                     code = tape["hand_locked"].long()
                     chosen = torch.nn.functional.one_hot((code - 1).clamp_min(0), self.family_count)
                     samples = chosen * (info["physical_hit"] & (code > 0))[:, None]
+                    if "impact_cos" in info:
+                        samples = samples * ~self.ball_outcomes[:, 2:3]
                     angle = info["racket_cos"].clamp(-1, 1).acos().rad2deg()
                     m["contact_commands"] += samples.T.float() @ torch.stack(
                         (torch.ones_like(angle), angle, info["command_drive_mps"]), dim=1)
                     if "impact_cos" in info:
-                        deg = info["impact_cos"].acos().rad2deg()
-                        active = info["physical_hit"] * info["impact_visible"]
-                        m["impact_angles"] += torch.stack((active, active*deg, active*(deg <= 10),
-                                                          active*(deg > 20))).sum(1)
+                        from .ft48_v11 import completed_angles
+                        visible_hit = info["physical_hit"] & info["impact_visible"].bool()
+                        m["impact_angles"] += completed_angles(self._impact_deg, info["impact_cos"],
+                                                               visible_hit, done)
             self.ball_outcomes[:,2] |= done
         fam = torch.nn.functional.one_hot(executed, self.family_count).float() * strike[:, None].float()
         pos, vel = info["racket_pos_err"], info["racket_vel_err"]

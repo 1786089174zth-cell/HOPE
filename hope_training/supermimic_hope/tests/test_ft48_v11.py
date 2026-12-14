@@ -90,6 +90,18 @@ def test_first_visible_contact_direction_and_drive():
     assert allowed.tolist() == [[True, False], [False, False], [True, False]]
 
 
+def test_angle_denominator_follows_attempts_across_log_windows():
+    cache = torch.full((4,), -1.)
+    cos = torch.tensor([5., 25., 40., 15.]).deg2rad().cos()
+    # Third hit started at contact and will never be a complete attempt.
+    hit = torch.tensor([True, True, True, False])
+    early = v.completed_angles(cache, cos, hit, torch.zeros_like(hit))
+    assert not early.any()
+    done = torch.tensor([True, True, False, True])
+    late = v.completed_angles(cache, cos, torch.zeros_like(hit), done)
+    torch.testing.assert_close(late, torch.tensor([2., 30., 1., 1.]), atol=1e-4, rtol=0)
+
+
 @pytest.mark.skipif(os.getenv("FT48_V11_GPU_TEST") != "1", reason="needs GPU and verified V8 input archive")
 def test_mature_rollout_handoff():
     import train  # SuperMimic dependency paths

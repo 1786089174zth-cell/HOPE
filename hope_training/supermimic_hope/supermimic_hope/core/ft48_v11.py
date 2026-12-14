@@ -102,6 +102,15 @@ def contact_bonus(normal, surface, command, active, legal):
     return value, cos
 
 
+def completed_angles(cache, cos, visible_hit, done):
+    """Book the first visible hit only when the same shot enters physical attempts."""
+    deg = cos.acos().rad2deg()
+    cache.copy_(torch.where(visible_hit, deg, cache))
+    active = (cache >= 0.) & done
+    return torch.stack((active, torch.where(active, cache, 0.), active & (cache <= 10.),
+                        active & (cache > 20.))).sum(1)
+
+
 def curriculum(iteration):
     # Fixed questions only. Natural short notices retain their own clock.
     delayed = 0. if iteration < 10000 else .10 if iteration < 30000 else .20
