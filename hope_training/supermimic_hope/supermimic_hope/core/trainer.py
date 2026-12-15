@@ -21,6 +21,18 @@ from .sim import SimCfg, WarpSim
 from .task import FourStrokeTask, TaskCfg
 
 
+def expired_checkpoints(paths, keep_periodic, keep_iterations):
+    """Select only numeric periodic saves, never a milestone or a named checkpoint."""
+    if keep_periodic <= 0:
+        return []
+    protected = set(keep_iterations)
+    periodic = [
+        p for p in paths if p.suffix == ".pt" and p.stem.startswith("model_")
+        and p.stem[6:].isdecimal() and int(p.stem[6:]) not in protected
+    ]
+    return sorted(periodic, key=lambda p: int(p.stem[6:]))[:-keep_periodic]
+
+
 @dataclass
 class TrainCfg:
     num_envs: int = 4096
@@ -46,6 +58,7 @@ class TrainCfg:
     save_interval: int = 1000
     save_first: bool = False
     keep_periodic: int = 0  # 0 keeps all periodic checkpoints
+    keep_iterations: tuple[int, ...] = ()  # preserve comparison points outside the rolling window
     out: str | None = None
     run_name: str = "four_stroke"
     resume: str | None = None
@@ -268,9 +281,7 @@ class Trainer:
                 if (cfg.save_first and self.iteration == 1) or self.iteration % cfg.save_interval == 0 or self.iteration == cfg.max_iterations:
                     self.save(out / f"model_{self.iteration}.pt")
                     if cfg.keep_periodic > 0:
-                        periodic = [p for p in out.glob("model_*.pt") if p.stem[6:].isdecimal()]
-                        periodic.sort(key=lambda p: int(p.stem[6:]))
-                        for old in periodic[:-cfg.keep_periodic]:
+                        for old in expired_checkpoints(out.glob("model_*.pt"), cfg.keep_periodic, cfg.keep_iterations):
                             old.unlink()
         if stop_request.is_file():
             checkpoint = out / f"final_{self.iteration}.pt"

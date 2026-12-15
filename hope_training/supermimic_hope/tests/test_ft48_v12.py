@@ -10,6 +10,62 @@ from supermimic_hope.core import ft48_v12 as v
 from supermimic_hope.core.task import contacted_return
 
 
+def test_only_successful_full_size_smoke_can_launch(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3]))
+    import train_ft48_v12 as launcher
+
+    monkeypatch.setitem(sys.modules, "wandb", SimpleNamespace(__version__="test"))
+    calls = []
+    failure = True
+
+    def fake_run(cmd, *, check):
+        assert check and "--large" in cmd and cmd[cmd.index("--home") + 1] == "mixed"
+        calls.append(cmd)
+        if failure and "--smoke" in cmd:
+            raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(launcher, "subprocess", SimpleNamespace(run=fake_run))
+    args = ["--output", str(tmp_path / "fresh"), "--wandb"]
+    with pytest.raises(subprocess.CalledProcessError):
+        launcher.launch(["--launch", *args])
+    assert len(calls) == 3
+    failure = False
+    calls.clear()
+    launcher.launch(["--verify-only", *args])
+    assert len(calls) == 3
+    calls.clear()
+    launcher.launch(["--launch", *args])
+    assert len(calls) == 4 and "--prepare" in calls[0] and "--check-only" in calls[1]
+    assert "--smoke" in calls[2] and "--smoke" not in calls[3]
+    assert calls[2][-2:] == [str(tmp_path / "fresh-smoke"), "--wandb"]
+    assert calls[3][-2:] == [str(tmp_path / "fresh"), "--wandb"]
+
+
+def test_ema_comparison_points_survive_full_training():
+    from pathlib import Path
+
+    from supermimic_hope.core.trainer import expired_checkpoints
+
+    recipe = Path(__file__).resolve().parents[1] / "configs/ft48_v12_fresh_s17.json"
+    cfg = json.loads(recipe.read_text())
+    points = cfg["keep_iterations"]
+    saves = [Path("model_1.pt"), Path("model_best.pt"), Path("model_2.pt.tmp")]
+    for it in range(cfg["save_interval"], cfg["max_iterations"] + 1, cfg["save_interval"]):
+        saves.append(Path(f"model_{it}.pt"))
+        for old in expired_checkpoints(saves, cfg["keep_periodic"], points):
+            saves.remove(old)
+    assert set(saves) == {Path(f"model_{i}.pt") for i in (*points, 99000, 99500, 100000)} | {
+        Path("model_best.pt"),
+        Path("model_2.pt.tmp"),
+    }
+    assert {52500, 79000} <= set(points)
+    assert not expired_checkpoints(saves, 0, ())
+
+
 def test_sampling_is_conditional_and_preserves_profile():
     count = 96
     idx = torch.arange(count)

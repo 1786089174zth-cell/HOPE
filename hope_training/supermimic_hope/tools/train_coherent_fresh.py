@@ -143,7 +143,7 @@ def main(argv=None):
         receipt.update(v12_bank=cfg.task.v12_bank, home=args.home, ablation=args.ablation,
                        tracking=cfg.task.v12_tracking, contact=cfg.task.v12_contact,
                        phase_ms=cfg.task.v12_actor_phase_ms, rally=cfg.task.v12_rally,
-                       teacher_sha256=file_sha(teacher))
+                       keep_iterations=cfg.keep_iterations, teacher_sha256=file_sha(teacher))
     if args.check_only:
         print(json.dumps(dict(preflight=True, **receipt), indent=2), flush=True)
         return
