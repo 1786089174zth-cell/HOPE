@@ -42,6 +42,7 @@ def prepare_checkout():
             f"/{pkg}/docs/ft48_v8.md", f"/{six}/*.npz", f"/{six}/*.json",
             f"/{pkg}/configs/ft48_shared_fresh_s17.json", f"/{pkg}/configs/ft48_timing_fresh_s17.json", f"/{six}/flights/",
             f"/{pkg}/configs/ft48_v11_fresh_s17.json", f"/{pkg}/docs/ft48_v11.md",
+            f"/{pkg}/configs/ft48_v12_fresh_s17.json", f"/{pkg}/docs/ft48_v12.md",
             "/"+ARCHIVE.relative_to(ROOT).as_posix(),
             f"/{base}/stand_forehand.npz", f"/{base}/stand_backhand.npz", f"/{base}/step_backhand.npz",
         ]
@@ -77,6 +78,11 @@ def main():
     parser.add_argument("--output", type=Path, help="Fresh output directory. Defaults to runs/<timestamp>")
     parser.add_argument("--large", action="store_true", help="6144 environments, requires more GPU memory")
     recipe_group = parser.add_mutually_exclusive_group()
+    recipe_group.add_argument("--v12", action="store_true")
+    parser.add_argument("--home", choices=("mixed","center","offset"),default="mixed")
+    parser.add_argument("--wandb", action="store_true",help="Log scalar metrics to the existing W&B project")
+    parser.add_argument("--ablation",choices=("bank","tracking","full"),default="full")
+    parser.add_argument("--pilot",type=int,choices=(10000,20000))
     recipe_group.add_argument("--v11", action="store_true",
                               help="V10 motion and IK, V11 packet replay, contact and rally training")
     recipe_group.add_argument("--professor-timing", action="store_true",
@@ -88,6 +94,10 @@ def main():
     mode.add_argument("--check-only", action="store_true")
     mode.add_argument("--smoke", action="store_true", help="8 iterations including actor and critic updates")
     args = parser.parse_args()
+    if not args.v12 and (args.home!="mixed" or args.wandb or args.pilot or args.ablation!="full"):
+        parser.error("Use the V12 launcher for V12 options")
+    if args.v12 and args.ablation!="full" and not (args.pilot or args.smoke or args.check_only):
+        parser.error("Ablations require --pilot, --check-only or --smoke")
     data = args.inputs.resolve()
     if args.prepare:
         prepare_checkout()
@@ -119,9 +129,17 @@ def main():
         prefix, recipe = "ft48-v10-", "ft48_timing_fresh_s17.json"
     if args.v11:
         prefix, recipe = "ft48-v11-", "ft48_v11_fresh_s17.json"
+    if args.v12:
+        prefix, recipe = "ft48-v12-", "ft48_v12_fresh_s17.json"
     name = prefix + ("smoke-" if args.smoke else "") + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output = (args.output or ROOT/"runs"/name).resolve()
     options = [str(data/"bank"), str(output), "--recipe", str(PKG/"configs"/recipe)]
+    if args.v12:
+        options += ["--home",args.home,"--ablation",args.ablation]
+        if args.pilot:
+            options += ["--pilot",str(args.pilot)]
+        if args.wandb:
+            options.append("--wandb")
     if args.check_only:
         options.append("--check-only")
     if args.smoke:

@@ -89,6 +89,7 @@ int main(int argc, char** argv) {
   pc.max_predict_time_s = 2.6;
   auto pk = YAML::LoadFile(argv[3])["hope_ball_flight_packetizer"]["ros__parameters"];
   auto pn = YAML::LoadFile(argv[4])["hope_planner"]["ros__parameters"];
+  if (flag(pn, "ft48_v12", false)) pc.ft48_v11 = true;
   hp::EstimatorConfig ec = estimator_config(pn, "batch_estimator_window_s");
   hp::SpinEstimatorConfig sc;
   sc.window_s = val(pn, "spin_window_s", .18);

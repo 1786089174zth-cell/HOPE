@@ -192,6 +192,8 @@ PlannerNode::PlannerNode(const rclcpp::NodeOptions& options)
       declare_parameter<double>("target_land_y", -0.7625), 0.0);
   planner_config_.delta_t_flight = declare_parameter<double>("delta_t_flight", 0.50);
   planner_config_.ft48_v11 = declare_parameter<bool>("ft48_v11", false);
+  const bool ft48_v12 = declare_parameter<bool>("ft48_v12", false);
+  planner_config_.ft48_v11 = planner_config_.ft48_v11 || ft48_v12;
   planner_config_.integrate_dt_s = declare_parameter<double>("dt_integrate", 0.001);
   planner_config_.max_predict_time_s =
       declare_parameter<double>("max_predict_time", 2.0);
@@ -259,7 +261,7 @@ PlannerNode::PlannerNode(const rclcpp::NodeOptions& options)
       declare_parameter<bool>("batch_single_flight_only", false);
   incoming_trajectory_config_.estimator_max_sample_gap_s = estimator_config_.max_sample_gap_s;
   estimator_config_.min_span_s =
-      declare_parameter<double>("batch_estimator_min_span_s", 0.08);
+      declare_parameter<double>("batch_estimator_min_span_s", ft48_v12 ? 0.072 : 0.08);
   estimator_config_.post_bounce_min_span_s =
       declare_parameter<double>("batch_post_bounce_min_span_s", 0.0);
   estimator_config_.post_bounce_exclusion_s =
@@ -279,7 +281,7 @@ PlannerNode::PlannerNode(const rclcpp::NodeOptions& options)
   estimator_config_.post_bounce_prior_min_post_span_s =
       declare_parameter<double>("batch_post_bounce_prior_min_post_span_s", 0.035);
   estimator_config_.min_samples = static_cast<std::size_t>(std::max(
-      6, static_cast<int>(declare_parameter<int>("batch_estimator_min_samples", 12))));
+      6, static_cast<int>(declare_parameter<int>("batch_estimator_min_samples", ft48_v12 ? 20 : 12))));
   estimator_config_.huber_delta_m =
       declare_parameter<double>("batch_estimator_huber_delta_m", 0.003);
   estimator_config_.recency_half_life_s =

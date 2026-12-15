@@ -237,7 +237,7 @@ class Clocks:
         q=self.tensor(questions)
         ball,vin,spin=(q[:,None,k:k+3].expand(-1,10,-1).reshape(-1,3) for k in (0,3,6))
         countdown=(q[:,9,None]-self.tensor(STAMPS[1:]*t)).reshape(-1)
-        hit,legal,_=contacted_return(ball,vin,spin,countdown,prev,cur,t)
+        hit,legal,_=contacted_return(ball,vin,spin,countdown,prev,cur,t,table_y=getattr(self,"table_y",-.34))
         hit,legal=hit.reshape(-1,10),legal.reshape(-1,10)
         earliest=hit.to(torch.int32).argmax(dim=1)
         first=legal[torch.arange(len(states),device=self.device),earliest]
@@ -279,7 +279,7 @@ class Clocks:
         if not len(ix):return stage,land
         tt=lambda x: torch.as_tensor(np.ascontiguousarray(x),dtype=torch.double)
         vo,wo=paddle_contact(tt(impact[:,4:7]),tt(impact[:,7:10]),tt(impact[:,10:13]),tt(questions[ix,6:9]),with_spin=True)
-        xy,legal=fly(impact[:,1:4],vo.numpy(),wo.numpy(),1.95,-.34)
+        xy,legal=fly(impact[:,1:4],vo.numpy(),wo.numpy(),1.95,getattr(self,"table_y",-.34))
         ix=ix[legal]
         if not len(ix):return stage,land
         stage[ix]=11

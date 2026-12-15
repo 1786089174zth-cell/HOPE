@@ -209,6 +209,11 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                         updated["verified_stroke_backhand_zone"] = selector.metadata_zone()
                 if config["task"].get("v11_packets"):
                     updated["supermimic_actor_architecture"] = "dual_body_mlp_causal_six_v11"
+                    task = config["task"]
+                    if task.get("v12_bank"):
+                        updated.update(supermimic_actor_architecture="dual_body_mlp_causal_six_v12",
+                                       ft48_v12_home=task["v12_home"],ft48_v12_bank=task["v12_bank"],
+                                       ft48_actor_phase_ms=str(task["v12_actor_phase_ms"]))
                 updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"
                 updated["supermimic_stroke_reference_sha256"] = config["task"]["motion_manifest_sha256"]
                 updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA
@@ -252,6 +257,10 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         params.update(profile["hope_planner"]["ros__parameters"])
         if config["task"].get("v11_packets"):
             params["ft48_v11"] = True
+        if config["task"].get("v12_bank"):
+            # Same estimator window and sample count as the generated 250 Hz bank.
+            params.update(ft48_v12=True, batch_estimator_min_span_s=.072,
+                          batch_estimator_min_samples=20,target_land_y=-.7625)
         params.update(ball_y_filter_enabled=False, ball_y_filter_state_file="",
                       hit_speed_scale_state_file="", flight_time_state_file="")
         (output / "planner").mkdir()

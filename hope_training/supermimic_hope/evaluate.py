@@ -76,6 +76,16 @@ def main(argv=None):
     opts = dict(a.split("=", 1) for a in argv[1:])
     payload = torch.load(path, map_location="cpu", weights_only=False)
     cfg = from_dict(TrainCfg, payload["config"])
+    # Use V11's draw order and its original contact model for comparisons.
+    legacy = opts.get("distribution", "checkpoint")
+    if legacy not in ("checkpoint", "v11"):
+        raise ValueError("distribution must be checkpoint or v11")
+    if legacy == "v11":
+        if not cfg.task.v11_packets or "home" in opts or "phase_ms" in opts:
+            raise ValueError("distribution=v11 requires V11/V12 with the original clock and HOME")
+        cfg.task.v12_bank = ""
+        cfg.task.v12_contact = cfg.task.v12_tracking = cfg.task.v12_rally = False
+        cfg.task.v12_actor_phase_ms = 0
     six_strokes = (WBT / cfg.task.assets).resolve() == mixed_six.ASSETS
     if cfg.task.planner_replay_probability or cfg.task.causal_stream_probability:
         cfg.task.planner_replay_split = "heldout"
@@ -84,6 +94,9 @@ def main(argv=None):
         if six_strokes:
             if cfg.task.reachable:
                 os.environ.update(HOPE_EXPERIMENT_TWO_PACKET="1", HOPE_COHERENT_TWO_PACKET="1")
+            if cfg.task.v12_bank:
+                cfg.task.v12_home = opts.get("home",cfg.task.v12_home)
+                cfg.task.v12_actor_phase_ms = int(opts.get("phase_ms",0))
             suites = {"ft48": 0., "short": 0., "stream": 1., "mixed": cfg.task.causal_stream_probability}
             if cfg.task.v11_packets:
                 suites["rally"] = 1.
@@ -163,6 +176,9 @@ def main(argv=None):
             f"{'' if jitter == 0 else '_jitter'}{'' if contact == 'pyramidal' else '_' + contact}"
             f"{'' if handoff == 0 else '_handoff'}{'' if rush == 0 else '_rush'}{'' if high == 0 else '_high_ball'}{'' if edge == 0 else '_edge'}{'' if extra == 0 else '_extra'}{'' if cfg.task.mocap_dropout_rate == 0 else '_mocap'}{'' if plane == 0 else '_plane'}{'_push' if trainer.push_eval else ''}.json")
     if cfg.task.planner_replay_probability or cfg.task.causal_stream_probability:
+        if cfg.task.v12_bank:
+            result.update(v12_bank=cfg.task.v12_bank,home=cfg.task.v12_home,
+                          phase_ms=cfg.task.v12_actor_phase_ms)
         result["planner_replay_split"] = cfg.task.planner_replay_split
         result["planner_first_packet_only"] = cfg.task.planner_first_packet_only
         name = name[:-5] + ("_first.json" if cfg.task.planner_first_packet_only else "_stream.json")
@@ -190,6 +206,11 @@ def main(argv=None):
         result["ik_index_sha256"] = trainer.task.ik_index_sha256
         result.update(question_suite=suite, planner_replay_split="heldout")
         name = name[:-5] + "_" + suite + ".json"
+        if cfg.task.v12_bank:
+            name = name[:-5]+f"_{cfg.task.v12_home}_phase{cfg.task.v12_actor_phase_ms}.json"
+    if legacy == "v11":
+        result.update(distribution="v11", home="offset", phase_ms=0)
+        name = name[:-5] + "_v11.json"
     out = Path(opts["out"]) if "out" in opts else path.with_name(name)
     out.write_text(json.dumps(result, indent=2))
     for k, v in result.items():

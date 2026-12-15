@@ -254,6 +254,8 @@ class Trainer:
                     row = {k: (v if not isinstance(v, float) or math.isfinite(v) else None) for k, v in row.items()}
                     log.write(json.dumps(row) + "\n")
                     log.flush()
+                    if getattr(self,"metric_sink",None) is not None:
+                        self.metric_sink(row)
                     if writer is not None:
                         for k, v in row.items():
                             if isinstance(v, (int, float)):

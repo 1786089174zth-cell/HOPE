@@ -1632,6 +1632,7 @@ class PpPolicy {
     swing_dir_prev_ = swing_dir_now;
     PpRacketTarget tg = ScriptedTarget(tick_idx);
     const int clip_id = clip_id_from_swing_sign(tg.swing_sign);
+    const double accepted_actor_tts = tg.time_to_strike;
     const bool raw_tts_active = cfg_.planner_mode && planner_engaged_ &&
         onnx_.uses_late_reveal_raw_tts_contract();
     const bool late_reveal_wait = level_.load() == 0 &&
@@ -2596,6 +2597,11 @@ class PpPolicy {
                        static_cast<unsigned long long>(planner_frozen_flight_id_), causal_last_sign_,
                        causal_style_code_, tg.time_to_strike, y, causal_radius_);
         }
+      }
+      if (active && onnx_.ft48_v12()) {
+        // Preserve the raw accepted deadline in the actor even if the reference
+        // clip starts later. Lock decisions and the physical deadline stay separate.
+        obs[109] = accepted_actor_tts;
       }
       obs[76] = active ? causal_radius_ : 0.0;
       obs[81] = (early && !causal_locked_) ? 0 : onnx_.stroke_observation(active, causal_locked_, causal_last_sign_,

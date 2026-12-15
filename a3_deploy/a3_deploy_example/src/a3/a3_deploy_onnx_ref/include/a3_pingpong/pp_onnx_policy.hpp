@@ -91,7 +91,17 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    v11_ = architecture == "dual_body_mlp_causal_six_v11";
+    v12_ = architecture == "dual_body_mlp_causal_six_v12";
+    v11_ = v12_ || architecture == "dual_body_mlp_causal_six_v11";
+    if (v12_) {
+      const auto home = LookupMeta(md, alloc, "ft48_v12_home");
+      const auto bank = LookupMeta(md, alloc, "ft48_v12_bank");
+      const auto phase = LookupMeta(md, alloc, "ft48_actor_phase_ms");
+      if ((home != "center" && home != "offset" && home != "mixed") ||
+          bank.size() != 64 || bank.find_first_not_of("0123456789abcdef") != std::string::npos ||
+          phase != "0")
+        throw std::runtime_error("FT48 V12 invalid HOME, bank or non-production Actor clock");
+    }
     reachable_ = v11_ || architecture == "dual_body_mlp_causal_six_v8";
     if (v11_) stroke_selector_.load_v11(ToVec(LookupMeta(md, alloc, "ft48_v11_low_cells")));
     stroke_selector_.set_reachable(reachable_);
@@ -3515,6 +3525,7 @@ class PpOnnxPolicy {
   bool mixed_six() const { return mixed_six_; }
   bool reachable() const { return reachable_; }
   bool v11() const { return v11_; }
+  bool ft48_v12() const { return v12_; }
   bool smooth_forehands() const { return smooth_forehands_; }
   bool adaptive_strokes() const { return stroke_selector_.adaptive(); }
   bool verified_strokes() const { return stroke_selector_.enabled(); }
@@ -3965,7 +3976,7 @@ class PpOnnxPolicy {
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
   VerifiedStrokeSelector stroke_selector_;
-  bool smooth_forehands_ = false, reachable_ = false, v11_ = false;
+  bool smooth_forehands_ = false, reachable_ = false, v11_ = false, v12_ = false;
   bool mixed_six_ = false, staged_six_ = false, early_prepare_ = false;
   Eigen::VectorXd style_switch_leads_;
   int style_clear_ = 0;

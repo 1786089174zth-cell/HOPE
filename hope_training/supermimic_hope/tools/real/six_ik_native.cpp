@@ -78,7 +78,7 @@ class Batch {
     }
 public:
     Batch(const std::string& xml,const std::vector<std::string>& joints,const std::vector<int>& adapted,
-          const Arr& outline,double mid,int threads):nt(threads),adapt(adapted),face_mid(mid){
+          const Arr& outline,double mid,int threads,double table_y=-.34):nt(threads),adapt(adapted),face_mid(mid){
         char error[2048]={}; m.reset(mj_loadXML(xml.c_str(),nullptr,error,sizeof(error)));
         if(!m)throw std::runtime_error(error);
         if(joints.size()!=31||adapt.size()!=10||nt<1||outline.ndim()!=2||outline.shape(1)!=3)
@@ -93,7 +93,7 @@ public:
         ball_q=m->jnt_qposadr[m->body_jntadr[m->geom_bodyid[ball]]];
         table=geom("gate3_table_collision");
         if(m->geom_bodyid[table]!=0)throw std::runtime_error("Table coordinate system changed");
-        m->geom_pos[3*table]=1.95;m->geom_pos[3*table+1]=-.34;
+        m->geom_pos[3*table]=1.95;m->geom_pos[3*table+1]=table_y;
         for(auto n:{"right_elbow_collision","right_wrist_roll_collision","right_wrist_pitch_collision",
                     "right_wrist_yaw_collision","right_hand_palm_collision","right_hand_thumb_collision",
                     "right_hand_finger_collision","right_racket_handle_collision","right_racket_collision"})distal.push_back(geom(n));
@@ -221,5 +221,6 @@ public:
 };
 PYBIND11_MODULE(six_ik_native,m){
     py::class_<Batch>(m,"Batch").def(py::init<const std::string&,const std::vector<std::string>&,
-        const std::vector<int>&,const Arr&,double,int>()).def("fit",&Batch::fit).def("mesh",&Batch::mesh).def("clear",&Batch::clear);
+        const std::vector<int>&,const Arr&,double,int,double>(), py::arg("xml"), py::arg("joints"), py::arg("adapted"),
+        py::arg("outline"), py::arg("mid"), py::arg("threads"), py::arg("table_y")=-.34).def("fit",&Batch::fit).def("mesh",&Batch::mesh).def("clear",&Batch::clear);
 }

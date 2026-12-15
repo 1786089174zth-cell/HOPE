@@ -71,6 +71,16 @@ def main(argv=None):
         from supermimic_hope.core import mixed_six
         export_architecture = "dual_body_mlp_causal_six_v11"
         planner = json.loads((onnx_path.parents[1] / "planner/mixed_six.json").read_text())
+        if task.get("v12_bank"):
+            export_architecture = "dual_body_mlp_causal_six_v12"
+            profile = planner["hope_planner"]["ros__parameters"]
+            if (meta.get("ft48_v12_bank") != task["v12_bank"]
+                    or meta.get("ft48_v12_home") != task["v12_home"]
+                    or meta.get("ft48_actor_phase_ms") != str(task["v12_actor_phase_ms"])
+                    or profile.get("ft48_v12") is not True or profile.get("target_land_y") != -.7625
+                    or profile.get("batch_estimator_min_samples") != 20
+                    or profile.get("batch_estimator_min_span_s") != .072):
+                raise SystemExit("V12 planner, HOME or Actor clock mismatch")
         if (planner["hope_planner"]["ros__parameters"].get("ft48_v11") is not True
                 or meta.get("hitter_pingpong_rally_post_strike_s") != "0.1200"
                 or meta.get("hitter_pingpong_recovery_reference_contract") != "old_ball_tail_until_arrival_v1"):
