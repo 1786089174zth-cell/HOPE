@@ -1,0 +1,17 @@
+# Explicit V13 Streaming overlay, loaded after the common packetizer profile.
+# For offline parity checks use a fresh feature-state path. Existing Console
+# switch selections take precedence over these defaults on the next launch.
+hope_ball_flight_packetizer:
+  ros__parameters:
+    commit_gate_x: 2.2
+    adaptive_commit_enabled: true
+    adaptive_first_valid: true
+    adaptive_policy_lead_s: 0.35
+    adaptive_scheduling_x_hit: 0.0
+    adaptive_stream_period_s: 0.02
+    adaptive_stream_floor_s: 0.04
+    first_bounce_spin_enabled: false
+    flight_spin_enabled: false
+    own_bounce_spin_enabled: false
+    batch_post_bounce_prior_enabled: false
+    play_state_incoming_striker_bounce_is_serve: false

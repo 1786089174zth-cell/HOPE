@@ -152,6 +152,23 @@ void BatchPhysicsEstimator::trim_to_window() noexcept {
   }
 }
 
+bool BatchPhysicsEstimator::contact_minimum(std::size_t center) const noexcept {
+  const double height = samples_[center].position.z();
+  if (height <= config_.bounce_contact_band_m ||
+      height > config_.bounce_center_z_max_m)
+    return height <= config_.bounce_center_z_max_m;
+  constexpr std::size_t kSpan = 4;
+  const std::size_t first = center > kSpan ? center - kSpan : 0;
+  const std::size_t last = std::min(center + kSpan, sample_count_ - 1);
+  if (first == center || last == center) return false;
+  const auto vertical_speed = [this](std::size_t a, std::size_t b) {
+    return (samples_[b].position.z() - samples_[a].position.z()) /
+        (samples_[b].source_time_s - samples_[a].source_time_s);
+  };
+  return vertical_speed(center, last) - vertical_speed(first, center) >=
+      config_.bounce_min_speed_change_mps;
+}
+
 void BatchPhysicsEstimator::push(const BallSample& sample) noexcept {
   bounce_detected_ = false;
   if (!std::isfinite(sample.source_time_s) || !finite_vec(sample.position)) {
@@ -205,7 +222,7 @@ void BatchPhysicsEstimator::push(const BallSample& sample) noexcept {
           center.source_time_s - last_bounce_source_time_s_;
       const bool center_min =
           (dense_confirmation || sparse_gap_confirmation) &&
-          center_z <= config_.bounce_center_z_max_m &&
+          contact_minimum(center_index) &&
           center_is_window_minimum &&
           samples_[center_index - 1].position.z() - center_z >=
               config_.bounce_min_reversal_m &&
@@ -417,7 +434,7 @@ BallState BatchPhysicsEstimator::estimate() noexcept {
     // near-table reversal is not a free-flight fit. Keep the previous clean
     // candidate rather than fitting a velocity through the impulse.
     for (std::size_t i = 1; i + 1 < sample_count_; ++i) {
-      if (samples_[i].position.z() <= config_.bounce_center_z_max_m &&
+      if (contact_minimum(i) &&
           samples_[i - 1].position.z() - samples_[i].position.z() >=
               config_.bounce_min_reversal_m &&
           samples_[i + 1].position.z() - samples_[i].position.z() >=

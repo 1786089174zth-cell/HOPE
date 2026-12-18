@@ -11,6 +11,8 @@
 # Needs logs/supergate/tree (assemble.sh) and logs/supergate/ready_stand.npz (make_ready_state.py); see the guide in
 # docs/. The result is deterministic: the same bundle scores the same count twice. The geometry and the lateral
 # bands are the v1.0 contract's; a policy trained for another one needs SUPERGATE_SPLIT / SUPERGATE_REACH:
+#   Use SUPERGATE_META_PYTHON with onnx when the simulator Python lacks it.
+#   V12/V13 use the model split. SUPERGATE_PROTOCOL=historical forces the prior split.
 #   robot 0.58 m behind the table edge, strike plane on the edge; forehand | backhand split -0.34 m;
 #   reach -0.92 .. +0.64 m; the 0.847 kg gripper on the robot's left hand (SUPERGATE_HAND=bare: the MJCF's hand).
 # SUPERGATE_PYTHON: the interpreter with MuJoCo assemble.sh built for (default <repository>/.venv/bin/python).
@@ -20,7 +22,7 @@ PKG="$(cd -- "$HERE/../.." && pwd)"
 REPO="$(cd -- "$PKG/../.." && pwd)"
 BUNDLE="$(realpath "${1:?usage: score.sh <policy dir> [suite] [threads] [output dir]}")"
 SUITE="${2:-main}"; THREADS="${3:-12}"
-SPLIT="${SUPERGATE_SPLIT:--0.34}"; REACH="${SUPERGATE_REACH:--0.92,0.64}"
+# V12 auto-checks the exported split. SUPERGATE_PROTOCOL=historical preserves old baselines.
 PY="${SUPERGATE_PYTHON:-$REPO/.venv/bin/python}"
 TREE="$PKG/logs/supergate/tree"; SG="$TREE/a3_deploy/a3_deploy_example/scripts/supergate"
 READY="$PKG/logs/supergate/ready_stand.npz"
@@ -34,7 +36,11 @@ OUT="$(realpath -m "${4:-$PKG/logs/supergate/scores/$(basename "$DATA")_$SHA}")"
 [ ! -e "$OUT" ] || { echo "refusing to overwrite $OUT" >&2; exit 2; }
 mkdir -p "$(dirname "$OUT")"
 
-export SUPERGATE_HOME_X="-0.58" SUPERGATE_FH_BAND="${REACH%,*},$SPLIT" SUPERGATE_BH_BAND="$SPLIT,${REACH#*,}"
+bands=$("${SUPERGATE_META_PYTHON:-$PY}" "$HERE/hand_contract.py" "$BUNDLE" \
+  --protocol="${SUPERGATE_PROTOCOL:-auto}" --split="${SUPERGATE_SPLIT:-}" --reach="${SUPERGATE_REACH:-}" --receipt "$OUT.hand.json")
+read -r SUPERGATE_FH_BAND SUPERGATE_BH_BAND protocol <<<"$bands"
+echo "Native $protocol bands $SUPERGATE_FH_BAND / $SUPERGATE_BH_BAND"
+export SUPERGATE_HOME_X="-0.58" SUPERGATE_FH_BAND SUPERGATE_BH_BAND
 if [ "${SUPERGATE_HAND:-gripper}" = "bare" ]; then unset SUPERGATE_LEFT_HAND; else export SUPERGATE_LEFT_HAND="0.847,0.1128"; fi
 cmd=("$PY" "$SG/run.py" --library "$TREE/build/native_batch.so"
   --model-xml "$REPO/a3_deploy/A3_MuJoCo_Sim/aimrt_mujoco_sim/src/models/bin/cfg/model/a3_pingpong/a3_pingpong.xml"

@@ -10,15 +10,6 @@ import numpy as np
 import torch
 from scipy.interpolate import CubicSpline
 
-from build_window_adapter import ASSETS, clip_states
-from build_direct_window import sample, task_for
-from supermimic_hope import a3
-from supermimic_hope.core.stroke_window import CENTERS, STROKE_JOINTS
-from supermimic_hope.core.task import paddle_contact
-from window_ik import WindowIK
-from build_questions import Racket
-from supermimic_hope.core.landing_timing import contact_landings
-
 
 def acceleration(v, spin):
     return (
@@ -53,6 +44,8 @@ def fly(points, velocities, spins, net_x, table_y=0.):
 
 
 def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=None, mesh_result=None, arrival_offset=None, table_y=0.):
+    from supermimic_hope import a3
+    from supermimic_hope.core.task import paddle_contact
     model = mujoco.MjModel.from_xml_path(str(a3.GATE3_XML))
     data = mujoco.MjData(model)
     site = model.site(a3.RACKET_SITE).id
@@ -116,6 +109,8 @@ def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=
     if mesh_result is not None:
         mesh_result["legal"] = legal
     if paired is not None:
+        from build_questions import Racket
+        from supermimic_hope.core.landing_timing import contact_landings
         use = abs(t) <= 0.06001
         st = torch.as_tensor(states[:, use])
         b, k = st.shape[:2]
@@ -144,6 +139,10 @@ def score(t, states, family, centers, incoming, spins, shifts, net_x, *, paired=
 
 
 def main():
+    from build_window_adapter import ASSETS, clip_states
+    from build_direct_window import sample, task_for
+    from supermimic_hope.core.stroke_window import CENTERS, STROKE_JOINTS
+    from window_ik import WindowIK
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adapter", type=Path, required=True)
     parser.add_argument("--assets", type=Path, default=ASSETS)

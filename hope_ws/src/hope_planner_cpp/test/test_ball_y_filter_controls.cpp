@@ -30,12 +30,12 @@ TEST(BallYFilterControls, AtomicServiceValidationAndPersistence) {
   auto planner = std::make_shared<PlannerNode>(options);
   auto io = std::make_shared<rclcpp::Node>("filter_control_test");
   auto client = io->create_client<Service>("/hope/planner/set_ball_y_filter");
-  rclcpp::executors::SingleThreadedExecutor executor;
-  executor.add_node(planner); executor.add_node(io);
+  auto executor = std::make_unique<rclcpp::executors::SingleThreadedExecutor>();
+  executor->add_node(planner); executor->add_node(io);
   ASSERT_TRUE(client->wait_for_service(2s));
   auto call = [&](const std::shared_ptr<Service::Request>& r) {
     auto future = client->async_send_request(r);
-    if (executor.spin_until_future_complete(future, 2s) != rclcpp::FutureReturnCode::SUCCESS)
+    if (executor->spin_until_future_complete(future, 2s) != rclcpp::FutureReturnCode::SUCCESS)
       throw std::runtime_error("service timed out");
     return future.get()->result.successful;
   };
@@ -55,20 +55,26 @@ TEST(BallYFilterControls, AtomicServiceValidationAndPersistence) {
   EXPECT_TRUE(call(request(true, -1.1, -0.7)));
   saved = load_ball_y_filter(path, {});
   EXPECT_TRUE(saved.enabled); EXPECT_DOUBLE_EQ(saved.min_y, -1.1); EXPECT_DOUBLE_EQ(saved.max_y, -0.7);
-  executor.remove_node(planner); planner.reset();
-  planner = std::make_shared<PlannerNode>(options); executor.add_node(planner);
+  // Destroy the ROS Iron wait set before releasing the node's guards.
+  executor->remove_node(planner);
+  executor->remove_node(io);
+  executor.reset();
+  planner.reset();
+  executor = std::make_unique<rclcpp::executors::SingleThreadedExecutor>();
+  executor->add_node(io);
+  planner = std::make_shared<PlannerNode>(options); executor->add_node(planner);
   visualization_msgs::msg::MarkerArray markers;
   auto sub = io->create_subscription<visualization_msgs::msg::MarkerArray>(
       "/hope/planner/y_filter_markers", rclcpp::QoS(1).reliable().transient_local(),
       [&](visualization_msgs::msg::MarkerArray::SharedPtr m) { markers = *m; });
   const auto deadline = std::chrono::steady_clock::now() + 3s;
   while (markers.markers.empty() && std::chrono::steady_clock::now() < deadline)
-    executor.spin_some(20ms);
+    executor->spin_some(20ms);
   ASSERT_EQ(markers.markers.size(), 5U);
   EXPECT_DOUBLE_EQ(markers.markers[0].pose.position.y, -1.1);
   EXPECT_DOUBLE_EQ(markers.markers[1].pose.position.y, -0.7);
   EXPECT_EQ(markers.markers[4].action, visualization_msgs::msg::Marker::ADD);
-  executor.remove_node(planner); executor.remove_node(io);
+  executor->remove_node(planner); executor->remove_node(io);
   sub.reset(); client.reset(); planner.reset(); io.reset(); rclcpp::shutdown();
   std::filesystem::remove(path);
 }

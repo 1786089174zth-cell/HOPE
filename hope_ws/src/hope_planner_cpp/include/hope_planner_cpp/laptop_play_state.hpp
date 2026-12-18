@@ -27,6 +27,18 @@ struct PlayStateConfig {
   double contact_refractory_s = 0.060;
   double net_margin_m = 0.025;
   double low_return_window_s = 0.350;
+  // A ball that landed is hit back within 0.7 s (2400 recorded rally shots). One that comes later was
+  // picked up and played anew, so it may bounce on the other player's half first.
+  double return_window_s = 0.900;
+  // Slower than this towards us the other player is bouncing or tossing the
+  // ball (recorded shots that reached the robot came at 2 m/s and more).
+  double incoming_min_speed_mps = 1.200;
+  // No flight and no bounce-to-hit lasts this long: the shot is over, also when nobody saw it end.
+  double shot_timeout_s = 1.500;
+  // Practice option (off = rules-true): an incoming ball whose flight was taken for a return and that
+  // first bounces on the striker's half is treated as a new serve instead of ending the point.
+  bool incoming_striker_bounce_is_serve = false;
+  double incoming_serve_min_speed_mps = 1.5;
 };
 
 class LaptopPlayState {
@@ -43,6 +55,9 @@ class LaptopPlayState {
   void reset(const char* reason);
   void set_hit_plane(double x) { if (std::isfinite(x)) hit_x_ = x; }
   void clear_hit_plane() { hit_x_ = std::numeric_limits<double>::quiet_NaN(); }
+  // Console switch (bounce_serve): applies from the next bounce on.
+  void set_incoming_striker_bounce_is_serve(bool on) { config_.incoming_striker_bounce_is_serve = on; }
+  bool incoming_striker_bounce_is_serve() const { return config_.incoming_striker_bounce_is_serve; }
 
   PlayState state() const { return state_; }
   const char* substate_name() const;
@@ -93,6 +108,9 @@ class LaptopPlayState {
   bool accept_source_time(const BallSample& sample);
   void clear_clock_probe();
   void clear_shot();
+  void expire_shot(const char* reason);
+  bool shot_expired(double source_time_s) const;
+  bool launch_possible(int direction) const;
   void pause_observations(const char* reason);
 
   PlayStateConfig config_;
@@ -107,7 +125,6 @@ class LaptopPlayState {
   bool crossed_net_ = false, history_known_ = false, target_reached_ = false;
   bool reached_receiving_half_ = false;
   bool return_flight_ = false, point_ended_ = false;
-  bool rejected_receiver_history_ = false;
   double nonflight_since_ = std::numeric_limits<double>::quiet_NaN();
   bool serve_armed_ = false;
   bool receive_armed_ = false, sample_usable_ = false;
@@ -122,6 +139,9 @@ class LaptopPlayState {
   double last_bounce_height_ = 0;
   double last_bounce_confirmation_ = -1e9;
   double net_time_ = 0;
+  double shot_start_ = 0;  // First exposure of the shot; a tracking gap does not renew it.
+  double ball_at_ego_time_ = -1e9;  // Last exposure of an incoming shot over our half.
+  bool contact_unseen_ = false;  // The shot continued across a tracking gap: a bounce may be missing.
   double low_ball_since_ = 0;
   double neutral_source_time_ = 0;
   double slow_window_start_ = 0;

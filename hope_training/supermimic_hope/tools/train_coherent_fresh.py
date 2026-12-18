@@ -50,6 +50,8 @@ def main(argv=None):
     parser.add_argument("--wandb",action="store_true")
     parser.add_argument("--ablation",choices=("full","tracking","bank"),default="full")
     parser.add_argument("--pilot",type=int,choices=(10000,20000))
+    parser.add_argument("--v13-actor-radius", choices=("raw", "masked"),
+                        help="Use the V13 teachers and compare raw vs masked forecast radius at the Actor")
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if output.exists():
@@ -57,6 +59,20 @@ def main(argv=None):
     bank = args.bank.resolve()
     recipe = args.recipe.resolve()
     cfg = from_dict(TrainCfg, json.loads(recipe.read_text()))
+    if args.v13_actor_radius:
+        if (recipe != (PKG / "configs/ft48_v12_fresh_s17.json").resolve()
+                or not args.large or args.home != "mixed" or args.ablation != "full"):
+            parser.error("V13 requires the V12 baseline, --large, mixed HOME and full training settings")
+        overlay = PKG / "configs/ft48_v13_teachers.json"
+        fields = json.loads(overlay.read_text())["task"]
+        if (set(fields) != {"v13_index", "v13_region_sha256", "v13_refit", "v13_refit_sha256"}
+                or fields["v13_refit"] != "professor"):
+            raise ValueError("Unexpected V13 overlay")
+        for key, value in fields.items():
+            setattr(cfg.task, key, value)
+        cfg.task.v13_mask_actor_radius = args.v13_actor_radius == "masked"
+        from supermimic_hope.core.ft48_region import verify_assets
+        verify_assets(cfg.task)
     if args.large:
         if not cfg.task.reachable:
             parser.error("--large is only defined for the reachable recipe")
@@ -144,6 +160,11 @@ def main(argv=None):
                        tracking=cfg.task.v12_tracking, contact=cfg.task.v12_contact,
                        phase_ms=cfg.task.v12_actor_phase_ms, rally=cfg.task.v12_rally,
                        keep_iterations=cfg.keep_iterations, teacher_sha256=file_sha(teacher))
+    if args.v13_actor_radius:
+        receipt.update(**fields, v13_overlay_sha256=file_sha(overlay),
+                       v13_mask_actor_radius=cfg.task.v13_mask_actor_radius,
+                       wm_only_iterations=cfg.wm_only_iterations, buffer_steps=cfg.buffer_steps,
+                       capture=cfg.capture, save_interval=cfg.save_interval)
     if args.check_only:
         print(json.dumps(dict(preflight=True, **receipt), indent=2), flush=True)
         return

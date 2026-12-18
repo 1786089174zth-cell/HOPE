@@ -73,6 +73,7 @@ class CpuSim:
                 m.opt.impratio = float(value)
         self.substeps = int(round(a3.CONTROL_DT / m.opt.timestep))
         self.ix = a3.indices(m)
+        self.qids = torch.as_tensor(self.ix["qpos"], device=device)
         self.data = [mujoco.MjData(m) for _ in range(n)]
         self.kp, self.kd = np.asarray(a3.KP, float), np.asarray(a3.KD, float)
         from supermimic_hope.core.task import stand_gains
@@ -83,6 +84,11 @@ class CpuSim:
         self.friction = torch.full((n,), float(friction), device=self.device)
         self.feet_bodies = [m.body(name).id for name in a3.FEET]
         self.normal_force = np.zeros((n, 2))
+
+    @property
+    def qpos(self):
+        return self.torch.as_tensor(self.np.stack([d.qpos for d in self.data]),
+                                    dtype=self.torch.float32, device=self.device)
 
     def state(self):
         np, ix = self.np, self.ix

@@ -2603,9 +2603,26 @@ class PpPolicy {
         // clip starts later. Lock decisions and the physical deadline stay separate.
         obs[109] = accepted_actor_tts;
       }
-      obs[76] = active ? causal_radius_ : 0.0;
+      // Keep the real causal_radius_ for locking and routing, even on masked motor policies.
+      obs[76] = active && !onnx_.mask_actor_radius() ? causal_radius_ : 0.0;
       obs[81] = (early && !causal_locked_) ? 0 : onnx_.stroke_observation(active, causal_locked_, causal_last_sign_,
                                          causal_style_code_, causal_candidate_style_);
+      if (active && causal_locked_ && onnx_.hand_router().enabled()) {
+        if (!had_hand) {
+          const auto& router=onnx_.hand_router();
+          const double y=planner_frozen_pos_w_.y()-station_session_origin_w_.y();
+          const auto& v=planner_frozen_vel_w_;
+          motor_style_=router.regional() ?
+              router.region(planner_frozen_pos_w_.x()-station_session_origin_w_.x(),y,
+                            planner_frozen_pos_w_.z(),v.x(),v.y(),v.z(),accepted_actor_tts,
+                            causal_pose_,causal_last_sign_,causal_radius_) :
+              router.choose(y,planner_frozen_pos_w_.z(),v.x(),v.y(),v.z(),
+                            accepted_actor_tts,causal_pose_,causal_last_sign_);
+          std::fprintf(stderr,"[pp motor route] flight=%llu receiver=%d override=%d tts=%.4f\n",
+              static_cast<unsigned long long>(planner_frozen_flight_id_),causal_last_sign_,motor_style_,accepted_actor_tts);
+        }
+        if (motor_style_) obs[81] = causal_style_code_ ? motor_style_ : (motor_style_%2 ? -7 : -8);
+      }
       if (!active && !natural_recovery_active_.load() && station_session_origin_set_) {
         obs.segment<3>(103) = Vec3(station_session_origin_w_.x()+0.465, station_session_origin_w_.y()-0.5975, 1.11)-st.base_pos_w;
         obs.segment<3>(106) = Vec3(1.925, 0., 0.65);
@@ -4392,6 +4409,7 @@ class PpPolicy {
       causal_style_clear_count_ = 0;
       causal_candidate_style_ = 0;
       causal_style_code_ = 0;
+      motor_style_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, candidate.flight_id,
                     candidate.revision_id, candidate.producer_wall_s, candidate.strike_time);
@@ -5146,7 +5164,11 @@ class PpPolicy {
           (!vel_w.allFinite() || !pos_w.allFinite() || !vel_in_hp_box_(eng_clip, vel_w) ||
            pos_w.z() < pos_box[4] - first_packet_margin || pos_w.z() > pos_box[5] + first_packet_margin ||
            ((relative_target.y() <= onnx_.causal_split()) != (sign > 0)))) {
-        set_planner_status_("causal_target_outside_support");
+        const bool conflict = (relative_target.y() <= onnx_.causal_split()) != (sign > 0);
+        if (conflict && gate_warn_tick_++ % 25 == 0)
+          std::fprintf(stderr, "[pp gate] hand contract mismatch flight=%llu y=%.8f split=%.8f sign=%.0f\n",
+                       static_cast<unsigned long long>(snap.cmd.flight_id),relative_target.y(),onnx_.causal_split(),sign);
+        set_planner_status_(conflict ? "causal_hand_contract_mismatch" : "causal_target_outside_support");
         return;
       }
       const bool x_supported = onnx_.is_fixed_home_contract()
@@ -5729,6 +5751,7 @@ class PpPolicy {
       causal_style_clear_count_ = 0;
       causal_candidate_style_ = 0;
       causal_style_code_ = 0;
+      motor_style_ = 0;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, snap.cmd.flight_id,
                     snap.cmd.revision_id, snap.cmd.producer_wall_s, snap.cmd.strike_time, snap.invalid_after);
@@ -5803,13 +5826,8 @@ class PpPolicy {
     set_planner_status_("engage");
   }
 
-  // 110-D stream-until-contact (paper Fig. 3: the planner's prediction error converges to ~0
-  // at contact and the WBC consumes the stream — there is no lock-at-engage in HITTER).
-  // Refresh WHERE (pos/vel) from the latest valid command while the swing flies; the side and
-  // the swing clock (WHEN) stay engage-latched (training never varies tts mid-swing). Guards:
-  // fresh+valid, same side under the nearest-station heuristic (a planner re-side mid-swing
-  // is ignored), locked-side band membership, speed cap, and a tts floor mirroring training's
-  // midswing_resample_tts_floor so the final approach is not perturbed.
+  // Keep the uncertainty of the most recent accepted measurement until a
+  // new revision arrives. Advancing the clock alone supplies no new evidence.
   void CausalPacket_(double y, double lead, std::uint64_t flight,
                      std::uint64_t revision, double generated, double strike, bool invalid_after = false) {
     causal_radius_ = onnx_.causal_radius(lead);
@@ -5949,9 +5967,16 @@ class PpPolicy {
       if (relative.x() < box[0] || relative.x() > box[1] ||
           relative.y() < box[2] || relative.y() > box[3] ||
           pos_w.z() < box[4] || pos_w.z() > box[5]) return;
-    } else if ((tgt_xy - reach_offset_clip_[1 - c] - base_xy).norm() <
-               (tgt_xy - reach_offset_clip_[c] - base_xy).norm()) {
-      return;
+    } else {
+      // Match the explicit HOME swing side used at engage. A same-side
+      // revision can cross the midpoint between the two station centres.
+      const bool explicit_same_side =
+          cfg_.stream_shared_home && rally_final_station_control_ &&
+          std::fabs(snap.cmd.swing_sign) == 1.0 &&
+          snap.cmd.swing_sign * planner_frozen_sign_ > 0.0;
+      if (!explicit_same_side &&
+          (tgt_xy - reach_offset_clip_[1 - c] - base_xy).norm() <
+              (tgt_xy - reach_offset_clip_[c] - base_xy).norm()) return;
     }
     if (pos_w[2] < hp_z_band_[c][0] - cfg_.gate_z_margin ||
         pos_w[2] > hp_z_band_[c][1] + cfg_.gate_z_margin)
@@ -6036,6 +6061,7 @@ class PpPolicy {
   std::uint64_t planner_stream_revisions_ = 0;
   double causal_radius_ = 0.;
   int causal_clear_count_ = 0, causal_last_sign_ = 0;
+  int motor_style_ = 0;
   int causal_style_code_ = 0, causal_candidate_style_ = 0, causal_style_clear_count_ = 0;
   StrokeVote stroke_vote_{};
   std::array<int, 5> causal_probes_{};

@@ -110,6 +110,28 @@ def extend_lower_goal(model, state):
     weight.CopyFrom(numpy_helper.from_array(new,name))
 
 
+def mask_forecast_history(model, frames, obs_dim):
+    """Remove only the radius before normalization, even with a non-V13 input feeder."""
+    import numpy as np
+    from onnx import helper, numpy_helper
+    if obs_dim != 110:
+        raise ValueError("V13 requires 110-D frames")
+    graph = model.graph
+    consumers = [node for node in graph.node if "obs" in node.input]
+    if not consumers:
+        raise ValueError("Template is missing the history input")
+    mask = np.zeros((1, frames * obs_dim), dtype=bool)
+    mask[:, 76::obs_dim] = True
+    graph.initializer.extend([numpy_helper.from_array(mask, "v13_radius_slots"),
+                              numpy_helper.from_array(np.array(0., dtype=np.float32), "v13_zero")])
+    for node in consumers:
+        for i, name in enumerate(node.input):
+            if name == "obs":
+                node.input[i] = "v13_motor_obs"
+    graph.node.insert(0, helper.make_node("Where", ["v13_radius_slots", "v13_zero", "obs"],
+                                         ["v13_motor_obs"], name="V13MaskActorRadius"))
+
+
 def build(checkpoint: Path, output: Path, template: Path | None = None, weights: str = "ema") -> Path:
     import numpy as np
     import onnx
@@ -147,6 +169,11 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
     if causal:
         extend_lower_goal(model, actor.state_dict())
     replace_actor(model, actor.state_dict())
+    masked = config["task"].get("v13_mask_actor_radius", False)
+    if type(masked) is not bool or (masked and not (causal and config["task"].get("v13_region_sha256"))):
+        raise ValueError("Invalid V13 forecast configuration")
+    if masked:
+        mask_forecast_history(model, int(config["frames"]), OBS)
 
     checkpoint_sha, averaged = sha256(checkpoint), "polyak_average" if key == "actor_ema" else "raw_iterate"
     changes = {
@@ -214,6 +241,23 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                         updated.update(supermimic_actor_architecture="dual_body_mlp_causal_six_v12",
                                        ft48_v12_home=task["v12_home"],ft48_v12_bank=task["v12_bank"],
                                        ft48_actor_phase_ms=str(task["v12_actor_phase_ms"]))
+                        from supermimic_hope.core.ft48_v13 import supervision_metadata
+                        for name in ("ft48_v13_teacher_mode","ft48_v13_teacher_sha256","ft48_v13_grip","ft48_v13_tracking","ft48_v13_center"):
+                            updated.pop(name,None)
+                        updated.update(supervision_metadata(task))
+                        for key in ("ft48_v13_region", "ft48_v13_samples", "ft48_v13_risk",
+                                    "ft48_v13_index", "ft48_v13_route", "ft48_v13_leads_ms"):
+                            updated.pop(key, None)
+                        updated.pop("ft48_v13_actor_radius", None)
+                        if task.get("v13_region_sha256"):
+                            updated["ft48_v13_actor_radius"] = "masked" if masked else "raw"
+                            from supermimic_hope.core.ft48_region import ARCH, metadata
+                            updated.update(metadata(task))
+                            updated["supermimic_actor_architecture"] = ARCH
+                        elif task.get("v13_index"):
+                            from supermimic_hope.core.ft48_v13 import metadata
+                            updated.update(metadata(task["v13_index"],task["v12_bank"]))
+                            updated["supermimic_actor_architecture"]="dual_body_mlp_causal_six_v13"
                 updated["hitter_pure_target_sample_contract"] = "six_stroke_ft48_ball_clock_v1"
                 updated["supermimic_stroke_reference_sha256"] = config["task"]["motion_manifest_sha256"]
                 updated["supermimic_question_bank_sha256"] = mixed_six.FT48_SHA
@@ -267,6 +311,8 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         (output / "planner/mixed_six.json").write_text(json.dumps(official, indent=2) + "\n")
     (output / "params/deploy.yaml").write_text(yaml.safe_dump(deploy, sort_keys=False))
     x = np.random.default_rng(0).normal(size=(1, OBS * int(config["frames"]))).astype(np.float32)
+    if masked:
+        x[:, 76::OBS] = 0.
     np.savez(output / "actor_probe.npz", obs=x, actions=actor.flat_forward(torch.from_numpy(x)).detach().numpy())
     return target
 

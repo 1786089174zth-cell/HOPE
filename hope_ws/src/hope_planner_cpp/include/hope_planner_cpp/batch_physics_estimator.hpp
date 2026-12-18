@@ -63,6 +63,8 @@ class BatchPhysicsEstimator {
       State6* latest_state = nullptr, Vec3* latest_spin = nullptr) const noexcept;
   bool propagate(State6& state, double duration_s, const Vec3& omega) const noexcept;
   bool apply_table_bounce(State6& state, Vec3& omega) const noexcept;
+  // Whether a height minimum at this sample can be the table.
+  bool contact_minimum(std::size_t center) const noexcept;
   void prepare_spin() noexcept;
   void append(const BallSample& sample) noexcept;
   void drop_prefix(std::size_t count) noexcept;

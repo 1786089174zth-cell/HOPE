@@ -73,6 +73,26 @@ def main(argv=None):
         planner = json.loads((onnx_path.parents[1] / "planner/mixed_six.json").read_text())
         if task.get("v12_bank"):
             export_architecture = "dual_body_mlp_causal_six_v12"
+            from supergate.hand_contract import contract as hand_contract
+            hand_contract(bundle, "aligned")
+            from supermimic_hope.core.ft48_v13 import supervision_metadata
+            expected=supervision_metadata(task)
+            if any(meta.get(key)!=expected.get(key) for key in (
+                    "ft48_v13_teacher_mode","ft48_v13_teacher_sha256","ft48_v13_grip","ft48_v13_tracking","ft48_v13_center")):
+                raise SystemExit("V13 supervision differs from checkpoint")
+            if task.get("v13_region_sha256"):
+                from supermimic_hope.core.ft48_region import ARCH, metadata
+                export_architecture = ARCH
+                mode = "masked" if task.get("v13_mask_actor_radius", False) else "raw"
+                if meta.get("ft48_v13_actor_radius", "raw") != mode:
+                    raise SystemExit("V13 radius protocol differs from checkpoint")
+                if any(meta.get(k) != v for k, v in metadata(task).items()):
+                    raise SystemExit("Regional hand selection differs from checkpoint")
+            elif task.get("v13_index"):
+                from supermimic_hope.core.ft48_v13 import metadata
+                export_architecture = "dual_body_mlp_causal_six_v13"
+                if any(meta.get(k)!=v for k,v in metadata(task["v13_index"],task["v12_bank"]).items()):
+                    raise SystemExit("V13 router differs from the candidate index")
             profile = planner["hope_planner"]["ros__parameters"]
             if (meta.get("ft48_v12_bank") != task["v12_bank"]
                     or meta.get("ft48_v12_home") != task["v12_home"]
@@ -104,7 +124,16 @@ def main(argv=None):
     error = 0.0
     for row in x:
         got = session.run(["actions"], {"obs": row, "time_step": np.zeros((1, 1), np.float32)})[0]
-        error = max(error, float(np.abs(got - actor.flat_forward(torch.from_numpy(row)).detach().numpy()).max()))
+        if task.get("v13_mask_actor_radius", False):
+            row = row.copy()
+            row[:, 76::OBS] = 0.
+            clean = session.run(["actions"], {"obs": row, "time_step": np.zeros((1, 1), np.float32)})[0]
+            if not np.array_equal(got, clean):
+                raise SystemExit("V13 ONNX leaked forecast radius to Actor")
+        delta = np.abs(got - actor.flat_forward(torch.from_numpy(row)).detach().numpy())
+        if not np.isfinite(delta).all():
+            raise SystemExit("Nonfinite ONNX / PyTorch actions")
+        error = max(error, float(delta.max()))
     if error > 1e-4:
         raise SystemExit(f"ONNX actions differ from the actor by {error}")
     outputs = {o.name: o.shape for o in session.get_outputs()}

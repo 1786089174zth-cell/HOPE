@@ -92,6 +92,11 @@ struct EstimatorConfig {
   int robust_iterations = 3;
   double integration_dt_s = 0.001;
   double bounce_center_z_max_m = 0.20;
+  // A height minimum above this band is a contact only when the ball clearly
+  // turns upwards there (it clipped the net). Otherwise it is tracker noise at
+  // the top of a low flight.
+  double bounce_contact_band_m = 0.10;
+  double bounce_min_speed_change_mps = 1.0;
   // Causal contact reversal evidence and physical re-arm interval. These
   // select the piecewise estimator model; they are not command gates.
   double bounce_min_reversal_m = 0.00005;

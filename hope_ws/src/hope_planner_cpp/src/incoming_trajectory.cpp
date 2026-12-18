@@ -429,6 +429,13 @@ IncomingTrajectoryUpdate IncomingTrajectory::observe(
       update.source_epoch_reset = true;
     }
   }
+  // A reacquired ball keeps its flight id and revision counter. Its new
+  // measurement segment must begin at the first fresh exposure, even when
+  // the original flight crossed the commit gate before the occlusion.
+  if (pre_roll_count_ == 0 &&
+      (phase_ == IncomingPhase::kCollectIncoming || phase_ == IncomingPhase::kWaitCommit)) {
+    current_segment_start_source_time_s_ = sample.source_time_s;
+  }
   last_source_time_s_ = sample.source_time_s;
   append_pre_roll(sample);
   const double slope = direction_slope_mps();

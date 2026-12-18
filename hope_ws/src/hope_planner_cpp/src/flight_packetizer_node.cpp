@@ -146,12 +146,23 @@ PlayStateConfig declare_play_state_config(rclcpp::Node& node) {
   c.launch_span_s = node.declare_parameter<double>("play_state_launch_span_s", c.launch_span_s);
   c.held_span_s = node.declare_parameter<double>("play_state_held_span_s", c.held_span_s);
   c.contact_height_m = node.declare_parameter<double>("play_state_contact_height_m", c.contact_height_m);
+  c.return_window_s = node.declare_parameter<double>("play_state_return_window_s", c.return_window_s);
+  c.incoming_min_speed_mps = node.declare_parameter<double>("play_state_incoming_min_speed_mps", c.incoming_min_speed_mps);
+  c.shot_timeout_s = node.declare_parameter<double>("play_state_shot_timeout_s", c.shot_timeout_s);
+  c.incoming_striker_bounce_is_serve = node.declare_parameter<bool>(
+      "play_state_incoming_striker_bounce_is_serve", c.incoming_striker_bounce_is_serve);
+  c.incoming_serve_min_speed_mps = node.declare_parameter<double>(
+      "play_state_incoming_serve_min_speed_mps", c.incoming_serve_min_speed_mps);
   if (!(c.input_timeout_s > 0 && c.input_timeout_s <= 1 && c.direction_speed_mps > 0 &&
         c.rally_min_speed_mps > 0 && c.rally_min_speed_mps <= 0.10 &&
         c.rally_slow_confirm_s >= 0.100 && c.rally_slow_confirm_s <= 1 &&
         c.direction_confirm_s > 0 && c.launch_span_s >= 0.03 && c.launch_span_s <= 0.2 &&
         c.held_span_s >= c.launch_span_s && c.held_span_s <= 0.24 && c.contact_height_m > 0 &&
-        c.contact_height_m < 0.10)) throw std::invalid_argument("invalid play state thresholds");
+        c.contact_height_m < 0.10 && c.return_window_s > 0 &&
+        c.incoming_min_speed_mps > 0 && c.incoming_min_speed_mps <= 2 &&
+        c.shot_timeout_s >= c.return_window_s && c.shot_timeout_s <= 10 &&
+        c.incoming_serve_min_speed_mps >= 0 &&
+        c.incoming_serve_min_speed_mps <= 10)) throw std::invalid_argument("invalid play state thresholds");
   return c;
 }
 
@@ -439,7 +450,14 @@ void FlightPacketizerNode::pose_callback(
   }
 }
 
+unsigned FlightPacketizerNode::active_features() const {
+  return trajectory_.feature_mask() | (play_state_.incoming_striker_bounce_is_serve() ? 64U : 0U);
+}
+
 void FlightPacketizerNode::apply_features(unsigned mask) {
+  // bounce_serve belongs to the play state: at once, without touching the ball in flight.
+  play_state_.set_incoming_striker_bounce_is_serve((mask & 64U) != 0);
+  if (((mask ^ requested_features_) & 63U) == 0) { requested_features_ = mask; return; }
   auto config = trajectory_config_;
   config.commit_gate_x = (mask & 1U) ? 2.2 : config.net_x;
   config.adaptive.stream_period_s = (mask & 2U) ? 0.02 : 0.0;
@@ -455,17 +473,17 @@ void FlightPacketizerNode::apply_features(unsigned mask) {
 
 void FlightPacketizerNode::publish_features() {
   std_msgs::msg::UInt8MultiArray msg;
-  msg.data = {static_cast<uint8_t>(trajectory_.feature_mask()), static_cast<uint8_t>(requested_features_)};
+  msg.data = {static_cast<uint8_t>(active_features()), static_cast<uint8_t>(requested_features_)};
   feature_status_->publish(msg);
 }
 
 void FlightPacketizerNode::configure_feature_controls() {
   feature_state_file_ = declare_parameter<std::string>("ft89_feature_state_file", "");
   if (feature_state_file_.empty()) return;
-  requested_features_ = trajectory_.feature_mask();
-  // Two files. The first holds the four original switches in its original form, so an
+  requested_features_ = active_features();
+  // Three files. The first holds the four original switches in its original form, so an
   // earlier build still reads it; the second (".ext") holds the later ones, own_spin and
-  // bounce_prior, as mask >> 4. A missing file leaves its switches as the yaml has them:
+  // bounce_prior, as (mask >> 4) & 3; the third (".play") holds bounce_serve. A missing file leaves its switches as the yaml has them:
   // a state saved before the later switches existed changes nothing about them.
   const auto read_state = [](const std::string& path, unsigned limit, unsigned fallback) {
     if (!std::filesystem::exists(path)) return fallback;
@@ -475,11 +493,14 @@ void FlightPacketizerNode::configure_feature_controls() {
     return stored;
   };
   const unsigned stored = read_state(feature_state_file_, 15U, requested_features_ & 15U) |
-      (read_state(feature_state_file_ + ".ext", 3U, requested_features_ >> 4U) << 4U);
+      (read_state(feature_state_file_ + ".ext", 3U, (requested_features_ >> 4U) & 3U) << 4U) |
+      (read_state(feature_state_file_ + ".play", 1U, requested_features_ >> 6U) << 6U);
   if (std::filesystem::exists(feature_state_file_) ||
-      std::filesystem::exists(feature_state_file_ + ".ext")) apply_features(stored);
+      std::filesystem::exists(feature_state_file_ + ".ext") ||
+      std::filesystem::exists(feature_state_file_ + ".play")) apply_features(stored);
   feature_status_ = create_publisher<std_msgs::msg::UInt8MultiArray>("/hope/planner/ft89_features", 1);
-  const std::array<const char*, 6> names{"pre_net", "stream", "serve_spin", "flight_spin", "own_spin", "bounce_prior"};
+  const std::array<const char*, 7> names{"pre_net", "stream", "serve_spin", "flight_spin", "own_spin", "bounce_prior",
+      "bounce_serve"};
   for (unsigned i = 0; i < names.size(); ++i) {
     auto cb = [this, i](const std_srvs::srv::SetBool::Request::SharedPtr request,
                         std_srvs::srv::SetBool::Response::SharedPtr response) {
@@ -495,11 +516,12 @@ void FlightPacketizerNode::configure_feature_controls() {
             std::filesystem::rename(tmp, path);
           };
           if ((mask ^ requested_features_) & 15U) save(feature_state_file_, mask & 15U);
-          if ((mask ^ requested_features_) >> 4U) save(feature_state_file_ + ".ext", mask >> 4U);
+          if ((mask ^ requested_features_) & 48U) save(feature_state_file_ + ".ext", (mask >> 4U) & 3U);
+          if ((mask ^ requested_features_) & 64U) save(feature_state_file_ + ".play", mask >> 6U);
           apply_features(mask);
         }
         response->success = true;
-        response->message = trajectory_.feature_mask() == mask ? "applied" : "queued_for_next_ball";
+        response->message = active_features() == mask ? "applied" : "queued_for_next_ball";
         publish_features();
       } catch (const std::exception& err) { response->success = false; response->message = err.what(); }
     };

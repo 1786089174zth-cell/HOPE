@@ -288,6 +288,48 @@ TEST(BatchPhysicsEstimator, ConfirmsLargeSparseRiseAfterTrackingGap) {
   EXPECT_GT(state.velocity.z(), 0.0);
 }
 
+// Recorded 2026-12-14: a serve whose second hop peaks below 0.20 m. Half a
+// millimetre of tracker noise at the top made a height minimum there, which
+// was taken for the table, and the ball was never played.
+TEST(BatchPhysicsEstimator, NoiseAtTheTopOfALowFlightIsNotTheTable) {
+  BallPhysics physics;
+  EstimatorConfig config;
+  config.single_flight_only = true;
+  BatchPhysicsEstimator estimator(physics, config);
+  Vec3 position(1.5, -0.5, 0.15);
+  Vec3 velocity(-3.2, 0.0, 0.80);
+  int refused = 0;
+  for (int i = 0; i < 60; ++i) {
+    BallSample sample;
+    sample.source_time_s = 30.0 + i / 360.0;
+    sample.position = position;
+    sample.position.z() += i % 3 == 0 ? -0.0005 : 0.0003;
+    estimator.push(sample);
+    integrate(position, velocity, physics, 1.0 / 360.0);
+    if (i >= 36 && !estimator.estimate().valid) ++refused;
+  }
+  EXPECT_EQ(refused, 0);
+  EXPECT_FALSE(estimator.bounce_epoch_active());
+}
+
+// A ball that clips the net turns upwards well above the table. The flight
+// before it must not be fitted together with the flight after it.
+TEST(BatchPhysicsEstimator, AClippedNetAboveTheTableStillStartsANewFlight) {
+  BallPhysics physics;
+  EstimatorConfig config;
+  config.single_flight_only = true;
+  BatchPhysicsEstimator estimator(physics, config);
+  for (int i = 0; i < 80; ++i) {
+    const double t = (i - 40) / 360.0;  // contact at t = 0
+    BallSample sample;
+    sample.source_time_s = 30.0 + t;
+    sample.position = Vec3(1.37 - 3.5 * t, -0.5,
+                           0.16 + (t < 0 ? -2.0 * t : 1.0 * t) - 4.9 * t * t);
+    estimator.push(sample);
+  }
+  EXPECT_TRUE(estimator.bounce_epoch_active());
+}
+
 TEST(BatchPhysicsEstimator, KeepsOneBounceEpochAfterContactLeavesWindow) {
   BallPhysics physics;
   EstimatorConfig config;

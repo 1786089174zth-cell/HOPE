@@ -103,10 +103,35 @@ public:
         polygon=Eigen::Map<const Eigen::Matrix<double,Eigen::Dynamic,3,Eigen::RowMajor>>(outline.data(),outline.shape(0),3);
         for(int j=0;j<nt;++j)workers.emplace_back(std::make_unique<Scratch>(m.get()));
     }
+    template<bool with_jacobian>
     Arr fit(const Arr& state,const Arr& target,const Arr& cmd,const Arr& seed,const Arr& bounds,
             int sign,double offset,double lift) {
+        return solve<with_jacobian>(state,target,cmd,seed,bounds,sign,offset,lift,nullptr,0.);
+    }
+    // The source is the public lock pose, never a test-set route or future actor input.
+    // A secondary grip direction removes the remaining free roll about the normal.
+    Arr fit_grip(const Arr& state,const Arr& target,const Arr& cmd,const Arr& seed,
+                 const Arr& bounds,const Arr& wrist_vector,double strength) {
+        if (target.ndim()!=2 || target.shape(1)!=3 || wrist_vector.ndim()!=2 ||
+            wrist_vector.shape(0)!=target.shape(0) || wrist_vector.shape(1)!=3 ||
+            !(strength>0. && strength<=2.))throw std::invalid_argument("Invalid IK grip target");
+        for(int i=0;i<target.shape(0);++i) {
+            const Vec axis=vec(wrist_vector.data()+3*i);
+            if(!axis.allFinite() || axis.norm()<1e-6) throw std::invalid_argument("Invalid wrist axis");
+        }
+        return solve<true>(state,target,cmd,seed,bounds,-1,0.,0.,wrist_vector.data(),strength);
+    }
+private:
+    template<bool with_jacobian>
+    Arr solve(const Arr& state,const Arr& target,const Arr& cmd,const Arr& seed,const Arr& bounds,
+              int sign,double offset,double lift,const double* grip,double strength) {
+        if (target.ndim()!=2 || target.shape(1)!=3 || state.size()!=75 || cmd.ndim()!=2 ||
+            cmd.shape(0)!=target.shape(0) || cmd.shape(1)!=3 || seed.ndim()!=2 ||
+            seed.shape(0)!=target.shape(0) || seed.shape(1)!=10 || bounds.size()!=20)
+            throw std::invalid_argument("Invalid IK dimensions");
         // output: 10 pose offsets, 7 arm rates, position/face/speed residuals
-        const int n=target.shape(0);Arr result({n,20}); const double *s=state.data(),*p=target.data(),*v=cmd.data(),
+        constexpr int width=with_jacobian?44:20;
+        const int n=target.shape(0);Arr result({n,width}); const double *s=state.data(),*p=target.data(),*v=cmd.data(),
             *initial=seed.data(),*box=bounds.data();double* out=result.mutable_data();
         {py::gil_scoped_release release;
         #pragma omp parallel for num_threads(nt) schedule(dynamic,16)
@@ -135,11 +160,21 @@ public:
                     J.col(j).head<3>()=20*linear.col(j);
                     J.col(j).tail<3>()=3*w.jr.col(qvel[adapt[j]]).cross(normal);
                 }
-                if(k==26||((aim-center).norm()<.001 && normal.dot(normal_goal)>.99995))break;
+                if(k==26||(!grip && (aim-center).norm()<.001 && normal.dot(normal_goal)>.99995))break;
                 Eigen::Matrix<double,6,1> rhs;rhs<<20*(aim-center),3*(normal_goal-normal);
                 H10 h=J.transpose()*J;
                 h.diagonal().array()+=regular.array().square()+.1;
                 Q g=J.transpose()*rhs-(regular.array().square()*x.array()).matrix();
+                if(grip) {
+                    const Vec axis=(vec(w.d->xpos+3*body)-center).normalized();
+                    const Vec preferred=vec(grip+3*i).normalized();
+                    // Both are unit vectors, hence a bounded orientation residual.
+                    J3 Jg;
+                    for(int j=0;j<10;++j)
+                        Jg.col(j)=strength*w.jr.col(qvel[adapt[j]]).cross(axis);
+                    h.noalias()+=Jg.transpose()*Jg;
+                    g.noalias()+=Jg.transpose()*(strength*(preferred-axis));
+                }
                 Q step=h.ldlt().solve(g);bool blocked=false;
                 for(int j=0;j<10;++j)if((x[j]<=lo[j]+1e-7&&step[j]<0)||(x[j]>=hi[j]-1e-7&&step[j]>0)){
                     h.row(j).setZero();h.col(j).setZero();h(j,j)=1.;g[j]=0;blocked=true;
@@ -154,20 +189,116 @@ public:
             const Vec missing=speed-w.jp*Eigen::Map<Eigen::VectorXd>(w.base_velocity.data(),robot->nv);
             Eigen::Matrix3d h=arm*arm.transpose();h.diagonal().array()+=.035*.035;
             Eigen::Matrix<double,7,1> rate=arm.transpose()*h.ldlt().solve(missing);
-            double* o=out+i*20;std::copy_n(x.data(),10,o);std::copy_n(rate.data(),7,o+10);
+            double* o=out+i*width;std::copy_n(x.data(),10,o);std::copy_n(rate.data(),7,o+10);
             o[17]=(center-aim).norm();o[18]=normal.dot(command);o[19]=(arm*rate-missing).norm();
+            if constexpr(with_jacobian) {
+                for(int r=0;r<3;r++){
+                    o[41+r]=missing[r];
+                    for(int k=0;k<7;k++)o[20+7*r+k]=arm(r,k);
+                }
+            }
+        }}
+        return result;
+    }
+public:
+    // Direct waist + arm solve using the FT48 seeded joint costs. The analytic
+    // MuJoCo Jacobian is compared against the released finite-difference solver.
+    Arr direct_ik(const Arr& hold,const Arr& targets,const Arr& speeds,const Arr& seed,
+                  const Arr& bounds,int sign) {
+        if (hold.size()!=38 || targets.ndim()!=2 || targets.shape(1)!=3 ||
+            speeds.ndim()!=2 || speeds.shape(1)!=3 || speeds.shape(0)!=targets.shape(0) ||
+            seed.size()!=10 || bounds.size()!=20 || (sign!=1 && sign!=-1))
+            throw std::invalid_argument("Invalid direct IK inputs");
+        const int n=targets.shape(0);
+        Arr result({n,24});
+        auto* dest=result.mutable_data();
+        const double *h=hold.data(),*p=targets.data(),*v=speeds.data(),*b=bounds.data();
+        const Q init=Eigen::Map<const Q>(seed.data());
+        const Q cost=(Q()<<4,6,6,1,1,1,2.5,2,5,5).finished();
+        const Q roll=(Q()<<4,1,6,3,1,3,4,4,8,8).finished();
+        const Q cost_v=(Q()<<5,8,8,1,1,1,1.2,3,8,8).finished();
+        const Q vmax=.9*(Q()<<2.2,1.5,1.5,8,8,8,7,6,2,2).finished();
+        const Q box=(Q()<<10,10,10,9,9,9,9,.9,.25,.4).finished();
+        for(int j=0;j<10;++j) if(!std::isfinite(b[j]) || !(b[10+j]>b[j]) || !init.allFinite())
+            throw std::invalid_argument("Invalid direct IK bounds or seed");
+        for(int j=0;j<n;++j) if(!vec(v+3*j).allFinite() || vec(v+3*j).norm()<1.e-7 || !vec(p+3*j).allFinite())
+            throw std::invalid_argument("Invalid direct IK goal");
+        {py::gil_scoped_release release;
+        #pragma omp parallel for num_threads(nt) schedule(dynamic,8)
+        for(int i=0;i<n;++i){
+            Scratch& w=*workers[omp_get_thread_num()];
+            std::copy_n(m->qpos0,m->nq,w.d->qpos);
+            std::copy_n(h,7,w.d->qpos);
+            for(int j=0;j<31;++j)w.d->qpos[qpos[j]]=h[7+j];
+            const Vec target=vec(p+3*i), speed=vec(v+3*i), normal=speed.normalized();
+            Q anchor=init;
+            bool pass0=false;
+            for(int stage=0;stage<2;++stage){
+                Q low=Eigen::Map<const Q>(b), high=Eigen::Map<const Q>(b+10);
+                if(stage)low[4]+=.14;
+                low=low.cwiseMax(anchor-box);high=high.cwiseMin(anchor+box);
+                const Q weights=stage?roll:cost;
+                Q x=anchor.cwiseMax(low).cwiseMin(high);
+                J3 lin; Vec center,face;
+                for(int k=0;k<=150;++k){
+                    for(int j=0;j<10;++j)w.d->qpos[qpos[adapt[j]]]=x[j];
+                    mj_kinematics(m.get(),w.d);jacobian(w);
+                    center=vec(w.d->site_xpos+3*site);
+                    face=sign*rot(w.d->site_xmat+9*site).col(1);
+                    J6 J;
+                    for(int j=0;j<10;++j){
+                        lin.col(j)=w.jp.col(qvel[adapt[j]]);
+                        J.col(j).head<3>()=lin.col(j)/weights[j];
+                        J.col(j).tail<3>()=.20*w.jr.col(qvel[adapt[j]]).cross(face)/weights[j];
+                    }
+                    if(k==150)break;
+                    Eigen::Matrix<double,6,1> error;error<<target-center,.20*(normal-face);
+                    Eigen::Matrix<double,6,6> hess=J*J.transpose();
+                    hess.diagonal().array()+=.0003;
+                    Q pull=.025*(anchor-x).cwiseProduct(weights);
+                    Q dx=(pull+J.transpose()*hess.ldlt().solve(error-J*pull)).cwiseQuotient(weights);
+                    x=(x+dx.cwiseMin(.08).cwiseMax(-.08)).cwiseMax(low).cwiseMin(high);
+                }
+                double dp=(target-center).norm(),cos=normal.dot(face);
+                const bool pass=dp<=.03 && cos>=.984807753012208;
+                if(stage && pass0 && !pass)break;
+                Q dq=Q::Zero();
+                J3 A=lin*cost_v.cwiseInverse().asDiagonal();
+                for(int k=0;k<4;++k){
+                    Eigen::Matrix3d M=A*A.transpose();
+                    M.diagonal().array()+=.0001;
+                    Q step=(A.transpose()*M.ldlt().solve(speed-lin*dq)).cwiseQuotient(cost_v);
+                    dq+=step;
+                    for(int j=0;j<10;++j)if(std::abs(dq[j])>=vmax[j])A.col(j).setZero();
+                    dq=dq.cwiseMin(vmax).cwiseMax(-vmax);
+                }
+                double* out=dest+i*24;
+                std::copy_n(x.data(),10,out);std::copy_n(dq.data(),10,out+10);
+                out[20]=dp;out[21]=cos;out[22]=(speed-lin*dq).norm();out[23]=stage;
+                if(stage || x[4]>=b[4]+.14-.001)break;
+                pass0=pass;anchor=x;
+            }
         }}
         return result;
     }
     Arr mesh(const Arr& grid,const Arr& corrections,const Arr& questions,int sign){
         // Grid: CubicSpline at the same 1 ms instants as check_window_landing.score.
         // Questions: target xyz, incoming velocity, spin, sub-tick arrival offset.
-        const int n=corrections.shape(0),ticks=grid.shape(0);Arr result({n,14});
-        const double* base=grid.data(),*params=corrections.data(),*balls=questions.data();
+        if(corrections.ndim()!=2 || corrections.shape(1)!=17 ||
+           (grid.ndim()!=2 && grid.ndim()!=3) || grid.shape(grid.ndim()-1)!=40 ||
+           (grid.ndim()==3 && grid.shape(0)!=corrections.shape(0)))
+            throw std::invalid_argument("Expected one shared or one per-row IK grid");
+        const int n=corrections.shape(0),ticks=grid.shape(grid.ndim()-2);
+        const size_t stride=grid.ndim()==3?size_t(ticks)*40:0;
+        if(ticks!=151 || questions.ndim()!=2 || questions.shape(0)!=n || questions.shape(1)!=10)
+            throw std::invalid_argument("Invalid contact grid or ball rows");
+        Arr result({n,14});
+        const double* grids=grid.data(),*params=corrections.data(),*balls=questions.data();
         double* result_data=result.mutable_data();
         {py::gil_scoped_release release;
         #pragma omp parallel for num_threads(nt) schedule(dynamic,8)
         for(int i=0;i<n;++i){
+            const double* base=grids+stride*i;
             Scratch& w=*workers[omp_get_thread_num()];const double* q=balls+10*i,*delta=params+17*i;
             double* o=result_data+14*i;std::fill_n(o,14,0.);o[0]=0;
             const Vec center=vec(q),v=vec(q+3),spin=vec(q+6);
@@ -205,11 +336,18 @@ public:
         return result;
     }
     Arr clear(const Arr& grid,const Arr& corrections){
-        const int n=corrections.shape(0),ticks=grid.shape(0);Arr result(n);
-        const double* base=grid.data(),*params=corrections.data();double* o=result.mutable_data();
+        if(corrections.ndim()!=2 || corrections.shape(1)!=17 ||
+           (grid.ndim()!=2 && grid.ndim()!=3) || grid.shape(grid.ndim()-1)!=40 ||
+           (grid.ndim()==3 && grid.shape(0)!=corrections.shape(0)))
+            throw std::invalid_argument("Expected one shared or one per-row IK grid");
+        const int n=corrections.shape(0),ticks=grid.shape(grid.ndim()-2);
+        const size_t stride=grid.ndim()==3?size_t(ticks)*40:0;
+        Arr result(n);
+        const double* grids=grid.data(),*params=corrections.data();double* o=result.mutable_data();
         {py::gil_scoped_release release;
         #pragma omp parallel for num_threads(nt) schedule(dynamic,4)
         for(int i=0;i<n;++i){
+            const double* base=grids+stride*i;
             Scratch& w=*workers[omp_get_thread_num()];o[i]=1;std::copy_n(m->qpos0,m->nq,w.d->qpos);
             for(int k=0;k<ticks;++k){
                 body_pose(base+40*k,params+17*i,w.d->qpos);mj_kinematics(m.get(),w.d);
@@ -222,5 +360,8 @@ public:
 PYBIND11_MODULE(six_ik_native,m){
     py::class_<Batch>(m,"Batch").def(py::init<const std::string&,const std::vector<std::string>&,
         const std::vector<int>&,const Arr&,double,int,double>(), py::arg("xml"), py::arg("joints"), py::arg("adapted"),
-        py::arg("outline"), py::arg("mid"), py::arg("threads"), py::arg("table_y")=-.34).def("fit",&Batch::fit).def("mesh",&Batch::mesh).def("clear",&Batch::clear);
+        py::arg("outline"), py::arg("mid"), py::arg("threads"), py::arg("table_y")=-.34).def("fit",&Batch::fit<false>)
+        .def("fit_with_jacobian",&Batch::fit<true>).def("fit_grip",&Batch::fit_grip)
+        .def("direct_ik",&Batch::direct_ik)
+        .def("mesh",&Batch::mesh).def("clear",&Batch::clear);
 }

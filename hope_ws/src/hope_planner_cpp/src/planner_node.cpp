@@ -193,6 +193,15 @@ PlannerNode::PlannerNode(const rclcpp::NodeOptions& options)
   planner_config_.delta_t_flight = declare_parameter<double>("delta_t_flight", 0.50);
   planner_config_.ft48_v11 = declare_parameter<bool>("ft48_v11", false);
   const bool ft48_v12 = declare_parameter<bool>("ft48_v12", false);
+  if (ft48_v12) {
+    if (swing_side_reference_mode_ != "session_home_v1" || swing_side_hysteresis_y_ != 0.0 ||
+        swing_side_fh_y_range_.size()!=2 || swing_side_bh_y_range_.size()!=2 ||
+        swing_side_fh_y_range_[1]!=swing_side_split_y_ || swing_side_bh_y_range_[0]!=swing_side_split_y_ ||
+        !(swing_side_fh_y_range_[0]<swing_side_split_y_ && swing_side_split_y_<swing_side_bh_y_range_[1]))
+      throw std::invalid_argument("FT48 planner requires contiguous session HOME bands");
+    // Both ranges are closed. Give the shared endpoint to forehand, as in the Runner.
+    swing_side_bh_y_range_[0]=std::nextafter(swing_side_split_y_,std::numeric_limits<double>::infinity());
+  }
   planner_config_.ft48_v11 = planner_config_.ft48_v11 || ft48_v12;
   planner_config_.integrate_dt_s = declare_parameter<double>("dt_integrate", 0.001);
   planner_config_.max_predict_time_s =

@@ -54,6 +54,16 @@ class PlannerRuntimePlane : public ::testing::Test {
     ASSERT_GT(base->get_subscription_count(), 0u); ASSERT_GT(home->get_subscription_count(), 0u); ASSERT_GT(ball->get_subscription_count(), 0u);
     ASSERT_TRUE(modes->wait_for_service(1s));
   }
+  void prepare_restart() {
+    // ROS Iron retains guard conditions in the executor wait set. Release
+    // the whole wait set before destroying its owner, as a restart does.
+    executor->remove_node(planner);
+    executor->remove_node(io);
+    executor.reset();
+    planner.reset();
+    executor = std::make_unique<rclcpp::executors::SingleThreadedExecutor>();
+    executor->add_node(io);
+  }
   void TearDown() override {
     executor->remove_node(planner); executor->remove_node(io); planner.reset(); io.reset(); rclcpp::shutdown();
     std::filesystem::remove_all(state_dir);
@@ -103,7 +113,10 @@ class PlannerRuntimePlane : public ::testing::Test {
     p.trajectory_epoch=id;p.flight_sequence=id;p.payload_hash_algorithm=kBallFlightPacketHashAlgorithm;
     p.frame_id="world";p.segment_boundary_reason="initial_incoming";p.net_x=1.37;p.post_net_delay_s=.05;
     p.transmit_count=3;
-    const auto start=now()-59*2777778LL;
+    // Keep the relative timestamps identical across scale comparisons
+    // after conversion to double epoch seconds. A 1/256 s grid is exact.
+    constexpr auto grid_ns = 3906250LL;
+    const auto start=((now()-59*2777778LL)/grid_ns)*grid_ns;
     p.segment_start_exposure_unix_ns=start;p.net_cross_exposure_unix_ns=start+83333333;
     p.commit_exposure_unix_ns=start+133333333;p.freeze_wall_unix_ns=now();p.publish_wall_unix_ns=now();
     for(int i=0;i<60;++i) {
@@ -167,7 +180,7 @@ TEST_F(PlannerRuntimePlane, FlightTimeAppliesOnlyToNewTargetsAndRejectsInvalidRe
 }
 
 TEST_F(PlannerRuntimePlane, FlightTimePreservesSideDefaultsUntilOverrideAndPersists) {
-  executor->remove_node(planner); planner.reset();
+  prepare_restart();
   opts.append_parameter_override("delta_t_flight_fh", .41);
   opts.append_parameter_override("delta_t_flight_bh", .63);
   planner = std::make_shared<PlannerNode>(opts); executor->add_node(planner);
@@ -175,7 +188,7 @@ TEST_F(PlannerRuntimePlane, FlightTimePreservesSideDefaultsUntilOverrideAndPersi
   EXPECT_DOUBLE_EQ(std::stod(telemetry.at("flight_time_fh_s")), .41);
   EXPECT_DOUBLE_EQ(std::stod(telemetry.at("flight_time_bh_s")), .63);
   ASSERT_TRUE(flight_time(.57));
-  executor->remove_node(planner); planner.reset();
+  prepare_restart();
   planner = std::make_shared<PlannerNode>(opts); executor->add_node(planner);
   spin(1100ms);
   EXPECT_DOUBLE_EQ(std::stod(telemetry.at("flight_time_s")), .57);
@@ -188,7 +201,7 @@ TEST_F(PlannerRuntimePlane, FlightTimePreservesSideDefaultsUntilOverrideAndPersi
 }
 
 TEST_F(PlannerRuntimePlane, InvalidSavedFlightTimeFailsStartup) {
-  executor->remove_node(planner); planner.reset();
+  prepare_restart();
   for (const auto* invalid : {"1 0\n", "1 -3\n", "1 nan\n", "1 100\n", "2 .5\n", "1 .5 extra\n"}) {
     { std::ofstream file(state_dir / "flight.state"); file << invalid; }
     EXPECT_THROW(std::make_shared<PlannerNode>(opts), std::exception);
@@ -199,7 +212,7 @@ TEST_F(PlannerRuntimePlane, InvalidSavedFlightTimeFailsStartup) {
 
 TEST_F(PlannerRuntimePlane, ScaleSurvivesRestartAndWriteFailureKeepsActiveValue) {
   ASSERT_TRUE(scale(.73));
-  executor->remove_node(planner); planner.reset();
+  prepare_restart();
   planner = std::make_shared<PlannerNode>(opts);
   executor->add_node(planner);
   spin(1200ms);
@@ -212,7 +225,7 @@ TEST_F(PlannerRuntimePlane, ScaleSurvivesRestartAndWriteFailureKeepsActiveValue)
 }
 
 TEST_F(PlannerRuntimePlane, CorruptSavedScaleFailsStartup) {
-  executor->remove_node(planner); planner.reset();
+  prepare_restart();
   { std::ofstream file(state_dir / "scale.state"); file << "1 -3\n"; }
   EXPECT_THROW(std::make_shared<PlannerNode>(opts), std::runtime_error);
   std::filesystem::remove(state_dir / "scale.state");

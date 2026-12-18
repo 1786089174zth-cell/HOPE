@@ -27,6 +27,7 @@
 #include "a3_pingpong/pp_stationary_replay.hpp"
 #include "a3_pingpong/pp_velocity_gate.hpp"
 #include "a3_pingpong/pp_verified_stroke_selector.hpp"
+#include "a3_pingpong/pp_hand_router.hpp"
 
 namespace a3_pingpong {
 
@@ -91,7 +92,29 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    v12_ = architecture == "dual_body_mlp_causal_six_v12";
+    const bool region = architecture == "dual_body_mlp_causal_six_v13_region";
+    const bool v13 = region || architecture == "dual_body_mlp_causal_six_v13";
+    const auto radius_mode = LookupMetaOptional(md, alloc, "ft48_v13_actor_radius");
+    if (!radius_mode.empty() && (!region || (radius_mode != "raw" && radius_mode != "masked")))
+      throw std::runtime_error("Invalid V13 Actor radius mode");
+    mask_actor_radius_ = radius_mode == "masked";
+    hand_router_ = HandRouter{};
+    if (v13) {
+      const auto index = LookupMeta(md, alloc, "ft48_v13_index");
+      if (index.size()!=64 || index.find_first_not_of("0123456789abcdef")!=std::string::npos)
+        throw std::runtime_error("V13 requires a candidate bank");
+      if (region) {
+        const auto sha=LookupMeta(md, alloc, "ft48_v13_region");
+        if (sha.size()!=64 || sha.find_first_not_of("0123456789abcdef")!=std::string::npos)
+          throw std::runtime_error("V13 requires a regional decision asset");
+        hand_router_.load_region(ToVec(LookupMeta(md, alloc, "ft48_v13_samples")),
+                                 ToVec(LookupMeta(md, alloc, "ft48_v13_risk")));
+      } else {
+        hand_router_.load(ToVec(LookupMeta(md, alloc, "ft48_v13_route")),
+                          ToVec(LookupMeta(md, alloc, "ft48_v13_leads_ms")));
+      }
+    }
+    v12_ = v13 || architecture == "dual_body_mlp_causal_six_v12";
     v11_ = v12_ || architecture == "dual_body_mlp_causal_six_v11";
     if (v12_) {
       const auto home = LookupMeta(md, alloc, "ft48_v12_home");
@@ -3525,7 +3548,9 @@ class PpOnnxPolicy {
   bool mixed_six() const { return mixed_six_; }
   bool reachable() const { return reachable_; }
   bool v11() const { return v11_; }
+  const HandRouter& hand_router() const {return hand_router_;}
   bool ft48_v12() const { return v12_; }
+  bool mask_actor_radius() const { return mask_actor_radius_; }
   bool smooth_forehands() const { return smooth_forehands_; }
   bool adaptive_strokes() const { return stroke_selector_.adaptive(); }
   bool verified_strokes() const { return stroke_selector_.enabled(); }
@@ -3976,6 +4001,8 @@ class PpOnnxPolicy {
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
   VerifiedStrokeSelector stroke_selector_;
+  HandRouter hand_router_;
+  bool mask_actor_radius_ = false;
   bool smooth_forehands_ = false, reachable_ = false, v11_ = false, v12_ = false;
   bool mixed_six_ = false, staged_six_ = false, early_prepare_ = false;
   Eigen::VectorXd style_switch_leads_;

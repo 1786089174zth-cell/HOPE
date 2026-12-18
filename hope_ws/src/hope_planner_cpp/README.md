@@ -512,7 +512,7 @@ Exact question-bank fixtures ignore saved overrides and reject live updates.
 `hope_ball_flight_packetizer` exposes its prediction options as `std_srvs/srv/SetBool`
 services under `ft89_features_topic` (`/hope/planner/ft89_features/<name>`, remapped to
 `/hope/planner/ft48_features/<name>` for the FT48 family) and publishes
-`[active, requested]` masks on that topic. A change is queued for the next ball.
+`[active, requested]` masks on that topic. Trajectory changes are queued for the next ball. The practice switch applies at the next bounce.
 
 | Bit | Name | Setting |
 | --- | --- | --- |
@@ -522,15 +522,32 @@ services under `ft89_features_topic` (`/hope/planner/ft89_features/<name>`, rema
 | 8 | `flight_spin` | `flight_spin_enabled` |
 | 16 | `own_spin` | `own_bounce_spin_enabled` |
 | 32 | `bounce_prior` | `batch_post_bounce_prior_enabled` |
+| 64 | `bounce_serve` | `play_state_incoming_striker_bounce_is_serve` (practice only, off by default) |
 
 Bits 1–8 are saved in `ft89_feature_state_file`; bits 16 and 32 are saved shifted down
 in `<ft89_feature_state_file>.ext`, so the first file keeps its 0–15 range and stays
-readable by an earlier build. A missing file leaves those switches at their yaml values.
+readable by an earlier build. Bit 64 is stored separately as 0 or 1 in
+`<ft89_feature_state_file>.play`. Missing files leave the corresponding YAML defaults in effect.
 
-`bounce_prior` (post-bounce prior fit, `planner_build8_post_bounce_prior.patch`) only
+`bounce_prior` (post-bounce prior fit, `batch_physics_estimator.cpp`) only
 revises a stroke the stream already committed, so it needs `stream`. The Planner must fit
 with the same setting: the packetizer appends `+post_bounce_prior` to
 `BallFlightPacket.segment_boundary_reason` while the switch is active, and
 `hope_planner_cpp_node` enables the prior for that packet when its own
 `batch_post_bounce_prior_enabled` is true or the marker is present. No message or yaml
 change is needed on the robot, and a Planner without the patch ignores the marker.
+
+### FT48 V13 Streaming diagnostic
+
+Load `config/model21800_flight_packetizer.yaml`, then the explicit overlay
+`config/ft48_v13/model21800_flight_packetizer.yaml`. Keep the matching
+exported `planner/mixed_six.json` on the solver. The packetizer uses 24
+samples over 80 ms. The solver uses 20 samples over 72 ms. The two
+thresholds apply to different stages. Use the configured HOME split for
+both Runner and Planner, including its shared endpoint.
+
+Verify the active feature mask on startup. The fresh Streaming profile
+has bits 1 and 2 set (mask 3). A previous Console state can override them.
+The low-flight estimator and new-serve timeout fixes are independent of
+the optional practice setting. Historic Native and Streaming scores keep
+their pinned evaluation code. Label field-core tests separately.

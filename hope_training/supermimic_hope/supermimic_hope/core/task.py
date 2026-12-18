@@ -466,6 +466,15 @@ class TaskCfg:
     refined_ik_sha256: str = ""
     short_ready_sha256: str = ""
     timing_ik_sha256: str = ""
+    v13_index: str = ""
+    v13_region_sha256: str = ""  # public command router, supersedes the coarse V13 cell table
+    v13_refit: str = ""
+    v13_refit_sha256: str = ""
+    v13_fixed_forehand_sha256: str = ""  # training only, fixed full-notice supervised commands
+    v13_mask_actor_radius: bool = False  # Keep the receiver uncertainty, hide it from motor observations only.
+    v13_tracking: bool = False
+    v13_grip: bool = False
+    v13_center: bool = False
     v12_bank: str = ""
     v12_home: str = "mixed"  # Streaming only. Legacy FT48 commands stay in their recorded frame.
     v12_actor_phase_ms: int = 0
@@ -975,6 +984,32 @@ class FourStrokeTask:
         self.short_ready_rows = None
         self.notice_mix = 0.  # offline verifiers can disable the fixed notice curriculum
         self.certified_mix = self.rally_mix = 0.
+        if type(cfg.v13_mask_actor_radius) is not bool or (cfg.v13_mask_actor_radius and not cfg.v13_region_sha256):
+            raise ValueError("Actor radius masking requires a V13 regional model")
+        if cfg.v13_region_sha256 and (not cfg.v13_index or cfg.v13_fixed_forehand_sha256
+                or cfg.v13_refit != "professor" or not cfg.shared_forehands or cfg.compact_notice_s
+                or cfg.target_jitter_pos or cfg.target_jitter_vel or cfg.v12_actor_phase_ms):
+            raise ValueError("Regional routing requires the V13 candidate bank and original V12 clock")
+        if cfg.v13_fixed_forehand_sha256 and (cfg.v13_refit != "professor" or
+                cfg.planner_replay_split not in ("train", "heldout") or cfg.compact_notice_s or
+                not cfg.shared_forehands or cfg.target_jitter_pos or cfg.target_jitter_vel):
+            raise ValueError("V13 fixed forehands need the unchanged professor reference clock")
+        if (bool(cfg.v13_refit) != bool(cfg.v13_refit_sha256) or
+                (cfg.v13_refit and (not cfg.v12_bank or cfg.v13_refit not in ("approach","wrist","sequence","professor")))):
+            raise ValueError("V13 teacher experiment requires the exact mode, checksum and V12 base")
+        if cfg.v13_refit=="professor" and not (cfg.v11_packets and cfg.mixed_six_revised
+                and cfg.professor_timing and cfg.causal_stream_probability and cfg.retime_probability==0
+                and cfg.reachable and cfg.mixed_six_early_prepare):
+            raise ValueError("Professor labels require the original V12 six-action clock")
+        if cfg.v13_index and not (cfg.v12_bank and cfg.reachable and cfg.causal_stream_probability):
+            raise ValueError("V13 needs the calibrated V12 receiver")
+        if cfg.v13_center and not (cfg.v12_bank and cfg.mixed_six_revised and cfg.v11_packets
+                                   and cfg.mixed_six_early_prepare):
+            raise ValueError("V13 site tracking requires a visible six-action command")
+        if cfg.v13_grip and not (cfg.v12_bank and cfg.mixed_six_revised and cfg.v12_contact):
+            raise ValueError("Grip tracking requires certified V12 contacts")
+        if cfg.v13_tracking and not cfg.v12_tracking:
+            raise ValueError("V13 shaping requires V12 tracking")
         if cfg.v12_actor_phase_ms and (not cfg.v12_bank or cfg.v12_actor_phase_ms not in range(-60,61,10)):
             raise ValueError("Invalid V12 phase probe")
         if cfg.v12_bank and not (cfg.v11_packets and cfg.expanded_planner_sha256 and cfg.shared_ik_sha256):
@@ -1113,6 +1148,12 @@ class FourStrokeTask:
                 if cfg.v12_bank:
                     from .ft48_v12 import Flights
                     extra_flights = Flights(cfg.v12_bank, cfg.planner_replay_split, cfg.v12_home)
+                    if cfg.v13_index:
+                        from .ft48_v13 import attach
+                        attach(extra_flights, cfg.v13_index, cfg.v12_bank)
+                    if cfg.v13_refit and cfg.v13_refit!="professor":
+                        from .ft48_v13 import attach_refit
+                        attach_refit(extra_flights, cfg.v13_refit_sha256, cfg.v12_bank, cfg.v13_refit)
                     if raw.max() >= extra_flights.data["row"].min():
                         raise ValueError("Reserved V12 row range overlaps a legacy bank")
                     mask = train_eligible if train_eligible is not None else np.ones(len(raw),bool)
@@ -1257,6 +1298,12 @@ class FourStrokeTask:
         self.q_dq = torch.tensor(adapter["delta_q"][keep], **f32)
         self.q_ddq = torch.tensor(adapter["delta_dq"][keep], **f32)
         self.q_family = torch.tensor(family, device=dev)
+        if cfg.v13_refit=="professor":
+            from .ft48_direct import load_labels
+            self.professor_labels = load_labels(self,cfg.v13_refit_sha256)
+        if cfg.v13_fixed_forehand_sha256:
+            from .ft48_forehand import attach as attach_forehands
+            attach_forehands(self, cfg.v13_fixed_forehand_sha256)
         from .landing_timing import load_drift_calibration
         from .stroke_window import STROKE_SPEED
 
@@ -1537,9 +1584,19 @@ class FourStrokeTask:
                                           + (cfg.causal_return_weight if self.causal is not None else 0.))
 
         if self.v12_sampler is not None:
+            if cfg.v13_region_sha256:
+                from .ft48_region import attach as attach_region
+                region = attach_region(self)
+                region.stream(self.causal.pose_tables, self.dt)
+            elif cfg.v13_index:
+                from .ft48_v13 import apply_routes, table
+                apply_routes(self.causal.pose_tables, *table(), self.dt)
             from .ft48_v12 import compact
             self.v12_events,self.v12_ticks = compact(self.causal.pose_tables)
             self.causal.tables = self.causal.pose_tables = None
+            if getattr(self,"professor_labels",None) is not None:
+                from .ft48_direct import handoff_mask
+                self.professor_handoff = handoff_mask(self)
             print(f"V12 lossless replay: {len(self.causal.rows)} flights, "
                   f"{len(self.v12_events)} events for {self.v12_ticks.numel()} ticks",flush=True)
 
@@ -1575,7 +1632,7 @@ class FourStrokeTask:
                 alpha = min(1., max(0., iteration / self.cfg.face_decay_steps))
                 self.face_width.fill_((1.-alpha)*self.cfg.racket_normal_std + alpha*self.cfg.face_final_std)
 
-    def _new_mixed_question(self, ids):
+    def _new_mixed_question(self, ids, resetting=False):
         """Draw FT48 commands or observed native flights with optional pose adapters."""
         n = len(ids)
         if self.family_weights is None:
@@ -1625,6 +1682,12 @@ class FourStrokeTask:
                 fixed = torch.where(short, .16, fixed)
         lead = torch.where(stream, self.causal.start[trace], fixed)
         notice = torch.where(stream, self.causal.notice_lead[trace], fixed)
+        if getattr(self, "fixed_forehands", None) is not None:
+            from .ft48_forehand import fixed_family
+            family = fixed_family(self.fixed_forehands, row, family, stream, lead, self.q_lead[row])
+        if getattr(self, "region_codes", None) is not None:
+            from .ft48_region import draw
+            family = draw(self, row, family, stream, lead, ids, resetting)
         self.causal_id[ids], self.causal_active[ids] = trace, stream
         self.causal_pose[ids] = -1
         self.family[ids], self.row[ids], self.notice[ids] = family, row, lead
@@ -1641,10 +1704,10 @@ class FourStrokeTask:
         if self.revised:
             self.flight_serial[ids] += 1
 
-    def _new_question(self, ids):
+    def _new_question(self, ids, resetting=False):
         """Draw a bank row for ``ids`` and start its clock at the announcement frame."""
         if self.mixed_six:
-            self._new_mixed_question(ids)
+            self._new_mixed_question(ids, resetting=resetting)
             return
         cfg, n = self.cfg, len(ids)
         family = self._randint(0, self.family_count - 1, n)
@@ -1851,6 +1914,19 @@ class FourStrokeTask:
             self.mocap_out = torch.where(start, ticks, (self.mocap_out - 1).clamp(min=0))
         self._tape = None
 
+    def _teacher_pair(self, row, family):
+        pair = self.teacher_pairs[row, family]
+        if getattr(self, "region_pairs", None) is not None:
+            changed = (~self.causal_active & (family != self.q_family[row])
+                       & (family % 2 == 0) & (row < self.professor_count))
+            candidate = self.region_pairs[row.clamp_max(self.professor_count), family//2]
+            return torch.where(changed, candidate, pair.long())
+        if getattr(self, "fixed_forehands", None) is not None:
+            from .ft48_forehand import teacher_pair
+            return teacher_pair(self.fixed_forehands, row, family, self.causal_active,
+                                self.notice, self.q_lead[row], pair)
+        return pair
+
     def _reference_family(self, public=None):
         """Use the committed public stroke, which can differ from the fixed-command choice."""
         if getattr(self, "selector", None) is None:
@@ -1937,7 +2013,7 @@ class FourStrokeTask:
                              zip(self.forehand_weights[frame].unbind(1), (a, b, da, db)))
         row = self.row
         if getattr(self, "selector", None) is not None:
-            pair = self.teacher_pairs[row, f]
+            pair = self._teacher_pair(row, f)
             waist, dq, ddq = self.teacher_params[pair.long()].split((3, 7, 7), dim=1)
             known = pair != 0
         else:
@@ -2030,6 +2106,13 @@ class FourStrokeTask:
                         neutral = public[:,8] == 0
                     prep = torch.where(neutral[:,None], common, prep)
                 ref = torch.where(pending[:,None], prep, ref)
+        if getattr(self,"professor_labels",None) is not None:
+            from .ft48_direct import active_mask, use_direct
+            labels = self.professor_labels[row]
+            allow = active_mask(labels,f,self.q_family[row],self.causal_active,row<self.professor_count,
+                                self.notice,public,in_hold)
+            allow &= ~self.causal_active | self.professor_handoff[self.causal_pose.clamp_min(0), self.causal_id]
+            ref = use_direct(ref,self.hold_ref,self.stroke_joints,self.soft_lo,self.soft_hi,labels,true,allow)
         ref = torch.where(in_hold[:, None], self.hold_ref[None], ref)
         return ref, tts, in_hold, startup
 
@@ -2300,7 +2383,7 @@ class FourStrokeTask:
                 if self.mixed_six:
                     style = torch.where(active, public[:,10], self.family + 1)
                     correct = (~active | (style == reference_family + 1)) & ~startup
-                    taught = (self.teacher_pairs[row, reference_family] != 0
+                    taught = (self._teacher_pair(row, reference_family) != 0
                               if self.selector is not None else self.has_teacher[row])
                     self._tape.update(
                         hand_locked=torch.where(visible | ~active, style, 0.) * (~startup).float(),
@@ -2332,7 +2415,13 @@ class FourStrokeTask:
                             if self.v12_sampler is not None:
                                 self._tape["table_y"] = torch.where(active,
                                     self.v12_sampler.center[self.causal_id], -.34)
-                                self._tape["stroke_reference"] *= self.ik_supported[row]
+                                supported = self.ik_supported[row]
+                                if getattr(self, "region_pairs", None) is not None:
+                                    # The V12 mask only certified the original motion. A
+                                    # replacement must have its own checked teacher pair.
+                                    switched = ~active & (reference_family != self.q_family[row])
+                                    supported = supported | (switched & taught)
+                                self._tape["stroke_reference"] *= supported
             if self.timing_aim is not None:
                 self._tape["timing_aim"] = self.timing_aim[row]
             if self.cfg.ft48_angle_and_action:
@@ -2345,7 +2434,7 @@ class FourStrokeTask:
     # ------------------------------------------------------------------ resets
     def reset(self, ids, initial=False):
         cfg, n, dev = self.cfg, len(ids), self.device
-        self._new_question(ids)
+        self._new_question(ids, resetting=True)
         stand = self._rand(n) < cfg.stand_probability
         long = self._rand(n) < cfg.long_hold_probability
         hold = torch.where(stand, self._randint(*cfg.stand_hold_steps, n), torch.zeros(n, dtype=torch.long, device=dev))
@@ -2451,7 +2540,8 @@ class FourStrokeTask:
         prior = a_prev * self.active
         if "hand_locked" in tape:
             prior = prior.clone()
-            prior[:,a3.PASSIVE[0]] = tape["forecast_radius"]
+            # Shared by rollout, imagined rollouts and evaluation. Do not edit the causal tape.
+            prior[:,a3.PASSIVE[0]] = 0.0 if getattr(cfg, "v13_mask_actor_radius", False) else tape["forecast_radius"]
             prior[:,a3.PASSIVE[1]] = tape["hand_locked"]
         actor_time = tape.get("obs_tts", tape["tts"])
         if getattr(cfg,"v12_actor_phase_ms",0):
@@ -2541,6 +2631,10 @@ class FourStrokeTask:
             if cfg.ft48_angle_and_action:
                 fixed_locked = tape["fixed_ft48"].bool() & (tape["hand_locked"] > 0)
                 arm_score = torch.where(fixed_locked, 1 / (1 + dq / .20**2), arm_score)
+            if getattr(cfg,"v13_grip",False):
+                from .ft48_v13 import grip_mix
+                arm_score = grip_mix(arm_score, bodies[1][:,self.wrist], ref_bodies[1][:,self.wrist],
+                                     self.racket_offset, tape, sequence=cfg.v13_refit=="sequence")
             terms["stroke_imitation"] = cfg.stroke_imitation * phase * arm_score
             if cfg.stroke_waist_imitation:
                 waist = self.waist_joints
@@ -2573,6 +2667,9 @@ class FourStrokeTask:
             gate = torch.where(pending,
                 ((tape["obs_tts"].abs() <= cfg.strike_window_s + 1e-6) & (tape["in_hold"] < .5)) * tape["goal_visible"], gate)
         tnormal = tvel / (tvel.norm(dim=-1, keepdim=True) + 1e-6)
+        if getattr(cfg,"v13_center",False):
+            from .ft48_v13 import backhand_site_target, center_kernel
+            path,site_share=backhand_site_target(path,tnormal,tape)
         # The straight contact path of a low ball struck upwards runs below the table top and through
         # its near edge (Gate3: the blade rim clipped the edge on 8 of 26 strokes). The path is
         # lifted so that a blade on it clears the top wherever it reaches beyond the edge, and climbs
@@ -2587,7 +2684,11 @@ class FourStrokeTask:
         k = lambda err, std, tight: (1 - fine) * torch.exp(-err / std ** 2) + fine * torch.exp(-err / tight ** 2)  # noqa: E731
         terms["racket_position"] = cfg.racket_position * gate * k(
             (rpos - path).square().sum(-1), cfg.racket_position_std, cfg.racket_position_fine_std)
-        terms["racket_blade"] = cfg.racket_blade * gate * torch.exp(-(rpos - path).square().sum(-1) / cfg.racket_blade_std ** 2)
+        blade_error=(rpos-path).square().sum(-1)
+        blade_peak=torch.exp(-blade_error / cfg.racket_blade_std ** 2)
+        if getattr(cfg,"v13_center",False):
+            blade_peak=center_kernel(blade_peak,blade_error,site_share,cfg.racket_position_std)
+        terms["racket_blade"] = cfg.racket_blade * gate * blade_peak
         terms["racket_velocity"] = cfg.racket_velocity * gate * k(
             (rvel - tvel).square().sum(-1), cfg.racket_velocity_std, cfg.racket_velocity_fine_std)
         terms["racket_normal"] = cfg.racket_normal * gate * k(2 * (1 - cos), self.face_width, cfg.racket_normal_fine_std)
@@ -2600,7 +2701,10 @@ class FourStrokeTask:
             for term in ("racket_velocity", "racket_normal", "racket_drive"):
                 terms[term] = terms[term] * proximity
         if cfg.v12_tracking:
-            from .ft48_v12 import tracking
+            if getattr(cfg,"v13_tracking",False):
+                from .ft48_v13 import tracking
+            else:
+                from .ft48_v12 import tracking
             # Do not gate alignment on distance: a fast approach needs the correct face before arrival.
             terms["blade_tracking"] = (tracking(rnormal, rvel, tvel, tape["obs_tts"])
                                        * gate * tape["direction_trust"])
@@ -2730,7 +2834,7 @@ class FourStrokeTask:
                 demand - cfg.torque_limit_margin).clamp_min(0.0).square().sum(-1)
         else:
             demand = torch.zeros_like(q)
-            terms["torque_limit"] = torch.zeros_like(rate)
+            terms["torque_limit"] = torch.zeros_like(tts)
         beyond = ((self.hard_lo + cfg.range_keepout_margin - q).clamp_min(0) + (q - self.hard_hi + cfg.range_keepout_margin).clamp_min(0)) * self.keepout
         if cfg.range_keepout_lookahead_s > 0:
             projected = projected_range_excess(q, s[:, 13 + NJ:], self.hard_lo, self.hard_hi,
