@@ -33,7 +33,7 @@ python -B "$D/check_contract.py"
 
 ## 3　有原始训练机归档时再做全量复核
 
-[FT48_KIT.json](../../../FT48_KIT.json) 是原训练包清单，SHA-256 为 `94ad6502b1a9772e7c65cc05aca563c44b9447bc0202f871017d656bd5ba68f1`。包内 683 项分成仓库可查的 573 项、继承的 2 项 LFS 和 108 项外部资产。另有 18 个外部输入。精确相对路径见 [资产需求表](evidence/bank_requirements.json)，哈希在清单的 `files` 与 `inputs` 字段。部分原始输入有历史 LFS 来源，当前交接没有附带完整教师库、原始测试题、评测器运行环境或 F 组权重。
+[FT48_KIT.json](../../../FT48_KIT.json) 是原训练包清单，SHA-256 为 `94ad6502b1a9772e7c65cc05aca563c44b9447bc0202f871017d656bd5ba68f1`。包内 683 项分成仓库可查的 573 项、继承的 2 项 LFS 和 108 项外部资产。另有 18 个外部输入。精确相对路径见 [资产需求表](evidence/bank_requirements.json)，哈希在清单的 `files` 与 `inputs` 字段。部分原始输入有历史 LFS 来源，完整教师库、原始测试题和评测器运行环境另行保留。[60k 与 65k 权重可单独下载](CHECKPOINTS.md)。下文的 `--checkpoint` 复核 65k，检查 60k 请用 `check_weights.py`。
 
 下列变量均指原始归档的目录或文件。`KIT` 含原版清单，`INPUTS` 含 `bank` 和 `teachers`。`MAIN`、`BLIND` 分别含 `stream`、`native-aligned` 两个结果目录，各有 `run.json`、`summary.json` 和 `env-0-results.csv` 至 `env-5-results.csv`。可按实际持有的材料省去某组参数，`--kit-root` 和 `--inputs` 需成对提供。
 

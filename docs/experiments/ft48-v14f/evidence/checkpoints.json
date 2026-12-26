@@ -1,0 +1,127 @@
+{
+  "release": "ft48-v14f-s17-60000-65000",
+  "training_run": "5bj1ergz",
+  "source_version": "94ad6502b1a9772e7c65cc05aca563c44b9447bc0202f871017d656bd5ba68f1",
+  "streaming_manifest": "c685ac9d18c4be4e757001083d56d3440913584f50356d3e26cd27ac8645d953",
+  "streaming_library": "52eef8186ffe809c00599372c971bb442a83bd71375d1759863a5da30f57c637",
+  "checkpoints": [
+    {
+      "iteration": 60000,
+      "filename": "model_60000.pt",
+      "bytes": 188420301,
+      "sha256": "eb83c6b27aa815b0039cecb35dd14f528ac4eae9f3dd0f2736cdd4c03aefcb64",
+      "ema_onnx_sha256": "45ee44e4e1c15a272306797f99343b73a4600a689f3baa94e512614eb0802a46",
+      "supergate_main_stream": {
+        "n": 1200,
+        "contact": 1197,
+        "legal": 1095,
+        "shards": [
+          {
+            "shard": 1,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 183,
+            "sha256": "94238f7dcd65fb02bb91b8103eed585bc97d58719315ad719e2d223d1e2d978f"
+          },
+          {
+            "shard": 2,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 182,
+            "sha256": "64883e0f6221436b5c2748d7e5e140a738d7abf70e17a7dbbad843c89f63d1c6"
+          },
+          {
+            "shard": 3,
+            "trials": 200,
+            "contact_trials": 198,
+            "legal_returns": 186,
+            "sha256": "02ef23db679a4ea64807e7018565da0664607051b16965db2637274e2dd876f5"
+          },
+          {
+            "shard": 4,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 176,
+            "sha256": "4ad15551327c5f5907d32de581dfcd029e7f068b71f89d474b24ecec64e8c77b"
+          },
+          {
+            "shard": 5,
+            "trials": 200,
+            "contact_trials": 199,
+            "legal_returns": 186,
+            "sha256": "f59abbc113af4ce4799ce39304f290cb72d420decca8c9706fd80b8c541a98cd"
+          },
+          {
+            "shard": 6,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 182,
+            "sha256": "087c1d87341274b523715d7c33da4690f481e6e0589c4f226c09e9020b0ddcbe"
+          }
+        ]
+      }
+    },
+    {
+      "iteration": 65000,
+      "filename": "model_65000.pt",
+      "bytes": 188420301,
+      "sha256": "3c20b5b5e949fd0c71e1a49eedd94b75406f607a11c0947a792da090ec98bc66",
+      "ema_onnx_sha256": "240f7d3a54ddf15f4613179061bac0cb223d1980b9cf5ce68180637a4379dbb3",
+      "supergate_main_stream": {
+        "n": 1200,
+        "contact": 1197,
+        "legal": 1095,
+        "shards": [
+          {
+            "shard": 1,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 184,
+            "sha256": "7486a61dee9c76adf493bcf122d0c39eb6b0908f8094fcd72ea2cfd024ea546e"
+          },
+          {
+            "shard": 2,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 181,
+            "sha256": "1b6c27a8276bdd409cafdf2ff346cc8738db445a4027b25bb9fd4777b96ce295"
+          },
+          {
+            "shard": 3,
+            "trials": 200,
+            "contact_trials": 198,
+            "legal_returns": 186,
+            "sha256": "dac6322ac72ad7ce36d1d4cdf187eb2a288502ce0fa8d7b50432b6e2ab87d097"
+          },
+          {
+            "shard": 4,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 177,
+            "sha256": "917d51b2b6d58209f374f2b612cd873179ce350226cd2613df89d002dfc02f46"
+          },
+          {
+            "shard": 5,
+            "trials": 200,
+            "contact_trials": 199,
+            "legal_returns": 184,
+            "sha256": "b2beaa804a3f45052aa8fdcd6dba1e82bd61976ab2c56dd309c7042bbbd3bd0f"
+          },
+          {
+            "shard": 6,
+            "trials": 200,
+            "contact_trials": 200,
+            "legal_returns": 183,
+            "sha256": "ea3585b1b86b6d0be456c2eee4962445ae95d832ee634cffc3a99953da920999"
+          }
+        ]
+      }
+    }
+  ],
+  "paired_60k_to_65k": {
+    "both_legal": 1087,
+    "lost": 8,
+    "recovered": 8,
+    "neither_legal": 97
+  }
+}
