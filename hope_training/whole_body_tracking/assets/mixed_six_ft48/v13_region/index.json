@@ -1,9 +1,11 @@
 {
-  "schema": 1,
+  "schema": 2,
   "bank": "c22a3bed7e6e09f21930ccb21d003ed1b6849065f7333babefd66d5c4c39ccc3",
   "candidate": "8151bdc7f684b36844458542c74bc907ff01b199c035291c3a0eb840a7e321a1",
   "professor": "1e3c221ed4698b4ef74abfb6dcc4a035ed4ecefff69f1305b6e21bad651af530",
   "source": "1f634507c420042aa447d674c8866d097b872462b0cde4ebdab344a7c0c3dc11",
-  "public": "2ad9bebe1a5f7cf82c585c4af3ca8c0bb30035877f9cd2a6ed3b646dbed3b033",
-  "ik": "82e1581b10ae3c9ff6aedee296f7c64d186451818da0e3a09b40e36db3d4fabd"
+  "public": "512911ed1dafeb8d7f53d85d40cd9b4e7638e5d25c32fafc934fe941568adf97",
+  "ik": "82e1581b10ae3c9ff6aedee296f7c64d186451818da0e3a09b40e36db3d4fabd",
+  "extra": "2a55574df9c6ce23b8a92917ff03672b2eaf0172215da0706d5fbc44cf5a5f84",
+  "stream": "d1a4a7f8fb1070ed38d324f2b1c0166dfa0b13a50b1fdc43c43d0e26ac3612f8"
 }

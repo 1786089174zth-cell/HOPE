@@ -23,7 +23,7 @@ def main(argv=None):
     import torch
     import yaml
 
-    from supermimic_hope.core.nets import OBS, Actor
+    from supermimic_hope.core.nets import OBS, Actor, SINGLE_CAUSAL_ARCH
 
     argv = sys.argv[1:] if argv is None else argv
     bundle = Path(argv[0])
@@ -81,8 +81,8 @@ def main(argv=None):
                     "ft48_v13_teacher_mode","ft48_v13_teacher_sha256","ft48_v13_grip","ft48_v13_tracking","ft48_v13_center")):
                 raise SystemExit("V13 supervision differs from checkpoint")
             if task.get("v13_region_sha256"):
-                from supermimic_hope.core.ft48_region import ARCH, metadata
-                export_architecture = ARCH
+                from supermimic_hope.core.ft48_region import ARCH, SINGLE_ARCH, metadata
+                export_architecture = SINGLE_ARCH if architecture == SINGLE_CAUSAL_ARCH else ARCH
                 mode = "masked" if task.get("v13_mask_actor_radius", False) else "raw"
                 if meta.get("ft48_v13_actor_radius", "raw") != mode:
                     raise SystemExit("V13 radius protocol differs from checkpoint")
@@ -93,6 +93,12 @@ def main(argv=None):
                 export_architecture = "dual_body_mlp_causal_six_v13"
                 if any(meta.get(k)!=v for k,v in metadata(task["v13_index"],task["v12_bank"]).items()):
                     raise SystemExit("V13 router differs from the candidate index")
+            from supermimic_hope.core import ft48_b
+            if meta.get("ft48_v13_b","") != ft48_b.metadata(task).get("ft48_v13_b",""):
+                raise SystemExit("Wrong HOME routing generation")
+            if task.get("v13_b_sha256"):
+                from supermimic_hope.core import ft48_b_profiles
+                ft48_b_profiles.check(Path(bundle)/"planner", planner)
             profile = planner["hope_planner"]["ros__parameters"]
             if (meta.get("ft48_v12_bank") != task["v12_bank"]
                     or meta.get("ft48_v12_home") != task["v12_home"]

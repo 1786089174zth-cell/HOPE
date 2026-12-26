@@ -1,0 +1,2 @@
+ID 4 | FK error 0.175 mm | normal 0.062 deg | 10-joint speed residual 0.0000 m/s
+ID 8 | FK error 0.238 mm | normal 0.097 deg | 10-joint speed residual 0.3103 m/s

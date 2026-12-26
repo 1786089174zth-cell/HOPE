@@ -1,0 +1,5 @@
+suite,code,n,ref_B,ref_D,ref_P0,median_ticks,median_peak_xy_cm,median_peak_lift_cm,median_peak_pelvis_at_strike_cm,xy5_lift1
+stream,4,42549,40688,1860,1,21.0,18.0416,5.321,9.6283,41784
+stream,8,1151,1151,0,0,34.0,20.0607,6.441,11.9915,1151
+ft48,4,37534,37531,0,3,20.0,18.0418,5.321,9.804,37485
+ft48,8,402,402,0,0,20.0,20.0626,6.3242,12.0525,402

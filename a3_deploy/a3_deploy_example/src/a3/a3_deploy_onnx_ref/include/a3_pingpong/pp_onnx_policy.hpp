@@ -92,12 +92,25 @@ class PpOnnxPolicy {
     auto md = session_->GetModelMetadata();
     dual_planner_stream_ = LookupMetaOptional(md, alloc, "supermimic_planner_stream") == "1";
     const auto architecture = LookupMetaOptional(md, alloc, "supermimic_actor_architecture");
-    const bool region = architecture == "dual_body_mlp_causal_six_v13_region";
+    const bool single_cells = architecture == "single_mlp_causal_v14_region_cells";
+    const bool cells = single_cells || architecture == "dual_body_mlp_causal_six_v13_region_cells";
+    const bool region = cells || architecture == "dual_body_mlp_causal_six_v13_region";
     const bool v13 = region || architecture == "dual_body_mlp_causal_six_v13";
     const auto radius_mode = LookupMetaOptional(md, alloc, "ft48_v13_actor_radius");
     if (!radius_mode.empty() && (!region || (radius_mode != "raw" && radius_mode != "masked")))
       throw std::runtime_error("Invalid V13 Actor radius mode");
     mask_actor_radius_ = radius_mode == "masked";
+    const std::string rv=LookupMetaOptional(md,alloc,"ft48_v13_right_version");
+    if(!rv.empty() && ((rv!="1" && rv!="2") || !cells || !mask_actor_radius_ ||
+       LookupMeta(md,alloc,"ft48_v13_right_public")!="b6e6226b2874318c4d7e69c231bcadfe847ea3bf74fd51baf1a8ed79acfe858b"))
+      throw std::runtime_error("V13 reviewed public contract mismatch");
+    const auto plane=LookupMetaOptional(md,alloc,"ft48_v13_b");
+    if ((rv=="2") != !plane.empty() || (!plane.empty() && plane!="home-47-35-30-v1" && plane!="home-47-35-30-lowdrive-v2"))
+      throw std::runtime_error("Unknown B plane or missing reviewed routing contract");
+    plane_b_ = !plane.empty();
+    low_drive_ = plane=="home-47-35-30-lowdrive-v2";
+    if (single_cells && (!dual_planner_stream_ || !mask_actor_radius_ || !plane_b_))
+      throw std::runtime_error("V14 single MLP requires masked streaming and B routing");
     hand_router_ = HandRouter{};
     if (v13) {
       const auto index = LookupMeta(md, alloc, "ft48_v13_index");
@@ -109,6 +122,12 @@ class PpOnnxPolicy {
           throw std::runtime_error("V13 requires a regional decision asset");
         hand_router_.load_region(ToVec(LookupMeta(md, alloc, "ft48_v13_samples")),
                                  ToVec(LookupMeta(md, alloc, "ft48_v13_risk")));
+        if (cells) hand_router_.load_cells(ToVec(LookupMeta(md, alloc, "ft48_v13_cells")));
+        if(!rv.empty()) hand_router_.load_reviewed(
+            ToVec(LookupMeta(md,alloc,"ft48_v13_right_cells")),
+            ToVec(LookupMeta(md,alloc,"ft48_v13_right_extension")),
+            ToVec(LookupMeta(md,alloc,"ft48_v13_right_prefs")),
+            ToVec(LookupMeta(md,alloc,"ft48_v13_right_veto")));
       } else {
         hand_router_.load(ToVec(LookupMeta(md, alloc, "ft48_v13_route")),
                           ToVec(LookupMeta(md, alloc, "ft48_v13_leads_ms")));
@@ -3548,6 +3567,8 @@ class PpOnnxPolicy {
   bool mixed_six() const { return mixed_six_; }
   bool reachable() const { return reachable_; }
   bool v11() const { return v11_; }
+  bool low_drive() const { return low_drive_; }
+  bool plane_b() const { return plane_b_; }
   const HandRouter& hand_router() const {return hand_router_;}
   bool ft48_v12() const { return v12_; }
   bool mask_actor_radius() const { return mask_actor_radius_; }
@@ -4001,6 +4022,8 @@ class PpOnnxPolicy {
   Eigen::VectorXd causal_radius_, causal_bins_, causal_lock_lead_, causal_bounds_;
   Eigen::VectorXd pose_joints_, pose_anchors_, pose_leads_;
   VerifiedStrokeSelector stroke_selector_;
+  bool low_drive_ = false;
+  bool plane_b_ = false;
   HandRouter hand_router_;
   bool mask_actor_radius_ = false;
   bool smooth_forehands_ = false, reachable_ = false, v11_ = false, v12_ = false;

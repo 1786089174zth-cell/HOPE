@@ -1,0 +1,82 @@
+{
+  "stream": {
+    "source": "student Planner at a7556988532490648fc843b902ef4287fa0407a5",
+    "library_sha256": "52eef8186ffe809c00599372c971bb442a83bd71375d1759863a5da30f57c637",
+    "receiver": {
+      "pp_motor_b.hpp": "4db749e04c7a106149e4b4023c8f60880872910abe2f3064d61d1a2c82aa8f9f",
+      "pp_onnx_policy.hpp": "4c327421d2c9f194d5f31d8ce5953799f6e6f0fb49d9fcac6908962a10a7a6a0",
+      "pp_policy.hpp": "d913c8c5f013f7dabe04214e369c965bf69aac3f24efafbddd15767ee1bb2d39"
+    },
+    "files": {
+      "native_batch.cpp": "f82ad9b87ab242843d07abdb18516fc3801865dd6220fe9b94686bf8348cb628",
+      "planner/include/hope_planner_cpp/adaptive_commit_config.hpp": "b72efcd3832bebb8240298a11a36fa76bb96466976601834bdc5873846a75ba3",
+      "planner/include/hope_planner_cpp/adaptive_flight_commit.hpp": "69aa86e37daa51d0d102896aec2da8ac809af206fd7146fa64c0fac4a9b1fb52",
+      "planner/include/hope_planner_cpp/ball_dynamics.hpp": "e7c2c0a9a8ba70b474d3d2a26e0e5c5a593f95b6a5771f9a3a37f8586f6a86be",
+      "planner/include/hope_planner_cpp/batch_physics_estimator.hpp": "cec58d63427ce960f7e7d34f4af02e175f2d28190cd19c0d6355595ecd450ead",
+      "planner/include/hope_planner_cpp/first_bounce_spin.hpp": "632ed3e55268c233ef22c6c800dcc08a53b18128e944d2a574308b8a1031c52c",
+      "planner/include/hope_planner_cpp/flight_spin.hpp": "950633545694fa3db71ae9db8a9a4f54fed98d8a98d4bc2d3a8c7e60576cb2a7",
+      "planner/include/hope_planner_cpp/future_contact_predictor.hpp": "f56be9e4ed70c1f97de1e8af3087c435402811843c00885e0a84cb0b5947b36c",
+      "planner/include/hope_planner_cpp/incoming_trajectory.hpp": "6f8e9c6d8cab05ca190cf6c5adf7591872ae0b5bef4f3c76e00c58e874c1cea8",
+      "planner/include/hope_planner_cpp/own_bounce_spin.hpp": "88a77856c8264fdc684eafaaf0e28a91ca9d31c539c2255d0b6d617c37262ed4",
+      "planner/include/hope_planner_cpp/post_net_one_shot.hpp": "896a56453828fed9ba74d845131a793110272d6f8ac1f7266c43d483855c5476",
+      "planner/include/hope_planner_cpp/racket_target_planner.hpp": "84d798e03833a34be70ab9d279d99cc815cd37fa6cdaf529e20f7ca26837ce8d",
+      "planner/include/hope_planner_cpp/return_physics_parameters.hpp": "cf10e2d5fdddaa7992d5356357ee038895ced7c238b8cea89b0f6ead4528029d",
+      "planner/include/hope_planner_cpp/return_physics_yaml.hpp": "76a26ebfa080467cd2d6dafaeb7ae6c2aeb7b7d4bd4bf527d93f709c2fb34db4",
+      "planner/include/hope_planner_cpp/return_spin/constant_spin.hpp": "40ad9cf18da1dba32fc5bef677e370db1237edf6ae9f5aae230fdcae48785a74",
+      "planner/include/hope_planner_cpp/return_spin/continuous_spin.hpp": "36304b4836ac54e4dd2a78736c10f9db504dae8a2e80ca8faf94fe3d2c05ac19",
+      "planner/include/hope_planner_cpp/return_spin/fitted_target.hpp": "58999c0f35e50edee5ac46d9d19411e43adf901dddd1be197a2c5d5030982e1f",
+      "planner/include/hope_planner_cpp/return_spin/fusion_parameters.hpp": "fe4266cf773d7b7c373e9fa7bdb38dc54c0459554649f56416674524b22bc83d",
+      "planner/include/hope_planner_cpp/return_spin/input.hpp": "fa5b2a0d484048f3e143210ec8ae624f2532ccb1c2ae23aaf98e44122e382d93",
+      "planner/include/hope_planner_cpp/return_spin/rotation_filter.hpp": "49d476fa0b63dd7c1d6448822ed8cf2cc662fac298032fef3fcdbb2b73433447",
+      "planner/include/hope_planner_cpp/return_spin/solution.hpp": "48e44c4235341586da5bca378d444b8b1c3d0b10deb2b0e2a3a93186b09ab42f",
+      "planner/include/hope_planner_cpp/schema2_packer.hpp": "013a9f74e6b6143b7980df5407edcaa1eea7133444bf001e64a438ca3618eaa8",
+      "planner/include/hope_planner_cpp/spin_estimator.hpp": "266159974d242e27714eec31d7094eb1067047919f4fc1d924d6d7ac1f0f57b9",
+      "planner/include/hope_planner_cpp/swing_side_support.hpp": "3ac8b67be565decba32b9550b5334b48d067540efe7daed6a65be17bbb145e11",
+      "planner/include/hope_planner_cpp/trajectory_predictor.hpp": "80e99e7b9a9afbe007362a55e95846e22b38f57f1653ce626cf435a065dd3b16",
+      "planner/include/hope_planner_cpp/types.hpp": "d4ce4ca75d51bfe6d13c5fb8645069c3b8666503d14df23cfade6910d3758aef",
+      "planner/src/adaptive_flight_commit.cpp": "ff3e13fd0a1b70a72976a8a465cc276ec15dfbdb1a3e909497e3a250c344b9f7",
+      "planner/src/batch_physics_estimator.cpp": "675f32c80cddfa2aa1b3cc8c47e0905c6a75563253b194c2891b37d6632e87ec",
+      "planner/src/incoming_trajectory.cpp": "40d2af777b6738a80723bb8938d54b1d16ad0aedd18edecdff24b1097834489e",
+      "planner/src/post_net_one_shot.cpp": "5576b5fb342afb7b7a45f9c4caf780b56569cade2c77094fcb8dceb939c08ec0",
+      "planner/src/racket_target_planner.cpp": "c1d845fea592327eabada5b583bbf9eb7c00c26b37a031c993dbab4e859a5d1e",
+      "planner/src/schema2_packer.cpp": "0bfe36469e0551f6a08e8ee692a063c5bfa28dd5f1d048cc74fc40cb3ebb2c16",
+      "planner/src/spin_estimator.cpp": "e509199f38da7a4cc0a280e502ef074e307c38998e9e2cc848fba31a3f93a3c2",
+      "planner/src/trajectory_predictor.cpp": "c7098f00c69ba6d4826f8c5c52f57987c9c0bd74dcec0a3df80073f1950801bf"
+    }
+  },
+  "native": {
+    "source": "bundled Supergate v2 offline dependency; see native/planner/SOURCE_MANIFEST.json",
+    "library_sha256": "17276e3412bebf156acb3192ca9509f5b0d321815c81285885fdedbbd636167e",
+    "receiver": {
+      "pp_motor_b.hpp": "4db749e04c7a106149e4b4023c8f60880872910abe2f3064d61d1a2c82aa8f9f",
+      "pp_onnx_policy.hpp": "4c327421d2c9f194d5f31d8ce5953799f6e6f0fb49d9fcac6908962a10a7a6a0",
+      "pp_policy.hpp": "d913c8c5f013f7dabe04214e369c965bf69aac3f24efafbddd15767ee1bb2d39"
+    },
+    "files": {
+      "native_batch.cpp": "549759733bdbd1acabf25747ca3907a82219507ad40b64bdac795a96cab6821d",
+      "planner/include/hope_planner_cpp/adaptive_commit_config.hpp": "b2ac634d56ba85f1c5136100d6aec5156890e9f60758a91cac9a19ff7ff239ad",
+      "planner/include/hope_planner_cpp/adaptive_flight_commit.hpp": "75381f42f4a48b514be7ae7863369572504cec66e453829e6d27af0cd70f3946",
+      "planner/include/hope_planner_cpp/ball_dynamics.hpp": "e7c2c0a9a8ba70b474d3d2a26e0e5c5a593f95b6a5771f9a3a37f8586f6a86be",
+      "planner/include/hope_planner_cpp/batch_physics_estimator.hpp": "79fbdb844e1a0d0d3c61a188af42565c6bf4816c133371681efb3164a5a78b01",
+      "planner/include/hope_planner_cpp/future_contact_predictor.hpp": "df1ac5e7a178497a2f08f42d84555a0f82f52781bc51e3398ee607493f008d84",
+      "planner/include/hope_planner_cpp/incoming_trajectory.hpp": "33eb93a74403f30073a8ea2d7fcc5b46ea366deeadadbbf777004057df9dbcd4",
+      "planner/include/hope_planner_cpp/post_net_one_shot.hpp": "896a56453828fed9ba74d845131a793110272d6f8ac1f7266c43d483855c5476",
+      "planner/include/hope_planner_cpp/racket_target_planner.hpp": "84d798e03833a34be70ab9d279d99cc815cd37fa6cdaf529e20f7ca26837ce8d",
+      "planner/include/hope_planner_cpp/return_physics_parameters.hpp": "cf10e2d5fdddaa7992d5356357ee038895ced7c238b8cea89b0f6ead4528029d",
+      "planner/include/hope_planner_cpp/return_physics_yaml.hpp": "76a26ebfa080467cd2d6dafaeb7ae6c2aeb7b7d4bd4bf527d93f709c2fb34db4",
+      "planner/include/hope_planner_cpp/schema2_packer.hpp": "013a9f74e6b6143b7980df5407edcaa1eea7133444bf001e64a438ca3618eaa8",
+      "planner/include/hope_planner_cpp/spin_estimator.hpp": "266159974d242e27714eec31d7094eb1067047919f4fc1d924d6d7ac1f0f57b9",
+      "planner/include/hope_planner_cpp/swing_side_support.hpp": "3ac8b67be565decba32b9550b5334b48d067540efe7daed6a65be17bbb145e11",
+      "planner/include/hope_planner_cpp/trajectory_predictor.hpp": "80e99e7b9a9afbe007362a55e95846e22b38f57f1653ce626cf435a065dd3b16",
+      "planner/include/hope_planner_cpp/types.hpp": "a858cc817ebb5b6f9ac9fb6f3c3cc5d995e92e03e6639187b6fbbebdf9c9370b",
+      "planner/src/adaptive_flight_commit.cpp": "ba654332e01fbf2fa101a1168e9606b35deda4b685ff18ef7cd59be552b4e4a7",
+      "planner/src/batch_physics_estimator.cpp": "87cdb5397a3c9c85d67a2d56ad655b65aa6fea5aa43a86cbf0eece6e9a471242",
+      "planner/src/incoming_trajectory.cpp": "ad3267ec92de77cd7bfe946f4e2bebe56aed2cdd42eff61e4f2976655f28a29a",
+      "planner/src/post_net_one_shot.cpp": "5576b5fb342afb7b7a45f9c4caf780b56569cade2c77094fcb8dceb939c08ec0",
+      "planner/src/racket_target_planner.cpp": "c1d845fea592327eabada5b583bbf9eb7c00c26b37a031c993dbab4e859a5d1e",
+      "planner/src/schema2_packer.cpp": "0bfe36469e0551f6a08e8ee692a063c5bfa28dd5f1d048cc74fc40cb3ebb2c16",
+      "planner/src/spin_estimator.cpp": "e509199f38da7a4cc0a280e502ef074e307c38998e9e2cc848fba31a3f93a3c2",
+      "planner/src/trajectory_predictor.cpp": "955c0673ec404d9cd8ed2df65a2cb77e8fb46ce4614e4cd3b07978991382bc5b"
+    }
+  }
+}

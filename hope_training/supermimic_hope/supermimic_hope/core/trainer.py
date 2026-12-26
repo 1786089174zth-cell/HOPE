@@ -75,12 +75,21 @@ class TrainCfg:
 
 class Trainer:
     def __init__(self, cfg: TrainCfg):
+        if getattr(cfg.task, 'v13_whole_preview', False):
+            raise ValueError("The IK audit preview is offline only")
+        if getattr(cfg.task, 'v13_s3_preview', ''):
+            raise ValueError("S3 is an offline motion preview. Consecutive recovery is not certified.")
         self.cfg = cfg
-        from .nets import CAUSAL_ARCH
-        if (cfg.actor_architecture == CAUSAL_ARCH) != bool(cfg.task.causal_stream_probability):
+        from .nets import CAUSAL_ARCHS, SINGLE_CAUSAL_ARCH
+        if cfg.actor_architecture == SINGLE_CAUSAL_ARCH:
+            if (cfg.learn.body_reward_alpha != 1.0 or not cfg.task.v14_sha256
+                    or not cfg.task.v13_mask_actor_radius or not cfg.task.v13_b_sha256
+                    or tuple(cfg.actor_hidden) != (2048, 1024, 512, 256)):
+                raise ValueError("V14 single MLP requires full-body return, masked B routing and FT48 widths")
+        if (cfg.actor_architecture in CAUSAL_ARCHS) != bool(cfg.task.causal_stream_probability):
             raise ValueError("Causal actor and causal observations must be selected together")
         if cfg.task.causal_stream_probability and cfg.frames != 10:
-            raise ValueError("Causal four-stroke Runner requires 10 observation frames")
+            raise ValueError("Causal Runner requires 10 observation frames")
         if cfg.task.planner_replay_probability and (cfg.frames != 10 or cfg.actor_architecture != "dual_body_mlp_v1"):
             raise ValueError("The dual planner stream requires dual_body_mlp_v1 with 10 history frames")
         torch.manual_seed(cfg.seed)
@@ -148,7 +157,7 @@ class Trainer:
             truncated = task.timed_out() & ~terminated
             done = terminated | truncated
             record = dict(s=s, qdes=q_exec, a=a, a_prev=self.a_prev, qcmd_prev=self.q_prev, frame=frame,
-                          delay=task.delay.float(), **{"tape/" + k: v for k, v in tape.items() if k != "q0"})
+                          delay=task.delay.float(), **{"tape/" + k: v for k, v in tape.items() if k != "q0" and not k.startswith("p0_")})
             # Random pushes (training only unless ``self.push_eval``): a velocity kick on the root after this
             # tick. The window boundary keeps the kick out of the dynamics model's training pairs.
             pushed = torch.zeros_like(done)

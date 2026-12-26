@@ -89,6 +89,45 @@ def replace_actor(model, state: dict) -> None:
         slots[name].CopyFrom(numpy_helper.from_array(np.ascontiguousarray(new), name))
 
 
+def single_region_graph(model, state):
+    """Keep the reviewed FT48 geometry, clock and reference outputs. Replace both motor branches."""
+    import numpy as np
+    from onnx import helper, numpy_helper
+
+    graph = model.graph
+    nodes = list(graph.node)
+    start = next(i for i, n in enumerate(nodes) if n.name == "/norm/Div")
+    stop = next(i for i, n in enumerate(nodes) if n.name == "/Cast_1")
+    if start >= stop or not all(n.name.startswith("/net/") for n in nodes[start+1:stop]):
+        raise ValueError("Unexpected FT48 motor graph")
+    # The pinned template already implements this MLP's 4x(LayerNorm, exact GELU)
+    # and 5 affine operators. Keep only the operators, never its parameter values.
+    trunk = [n for n in nodes if n.name == "/net/Flatten" or n.name.startswith("/net/upper/")]
+    if ([n.op_type for n in trunk].count("Gemm") != 5 or trunk[0].op_type != "Flatten"
+            or trunk[-1].op_type != "Gemm" or state["net.0.weight"].shape[1] != 1100
+            or state["net.12.weight"].shape[0] != 31):
+        raise ValueError("Expected a 1100 -> 31 full-body actor")
+    trunk[0].input[0] = nodes[start].output[0]
+    for n in trunk:
+        n.name = n.name.replace("/net/upper/upper.", "/net/body.")
+        for names in (n.input, n.output):
+            for i, name in enumerate(names):
+                names[i] = name.replace("actor.net.upper.", "actor.net.").replace("/net/upper/upper.", "/net/body.")
+    nodes[stop].input[0] = trunk[-1].output[0]
+    del graph.node[:]
+    graph.node.extend(nodes[:start+1] + trunk + nodes[stop:])
+    used = {name for n in graph.node for name in n.input}
+    keep = [w for w in graph.initializer if w.name in used and not w.name.startswith("actor.net.")]
+    del graph.initializer[:]
+    graph.initializer.extend(keep)
+    for name, v in state.items():
+        if name.startswith("net."):
+            key = "actor." + name
+            if key not in used:
+                raise ValueError("Unused full-body parameter " + key)
+            graph.initializer.append(numpy_helper.from_array(np.ascontiguousarray(v.detach().cpu().numpy()), key))
+
+
 def extend_lower_goal(model, state):
     """Append normalized lateral goal to each lower-body frame in the 35,866 ONNX graph."""
     import numpy as np
@@ -138,15 +177,25 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
     import torch
     import yaml
 
-    from supermimic_hope.core.nets import OBS, Actor, CAUSAL_ARCH, DUAL_ARCHS
+    from supermimic_hope.core.nets import OBS, Actor, CAUSAL_ARCH, CAUSAL_ARCHS, DUAL_ARCHS, SINGLE_CAUSAL_ARCH
 
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     if payload.get("format") != "supermimic_hope_core_v1":
         raise SystemExit(f"{checkpoint} is not a SuperMimic core checkpoint")
     config = payload["config"]
     architecture = config.get("actor_architecture", "single")
+    single_region = architecture == SINGLE_CAUSAL_ARCH
+    if single_region:
+        task = config["task"]
+        if not (task.get("v14_sha256") and task.get("v13_region_sha256") and task.get("v13_b_sha256")
+                and task.get("v13_mask_actor_radius") is True and task.get("causal_stream_probability")
+                and config["learn"].get("body_reward_alpha") == 1.0):
+            raise ValueError("Incompatible V14 single MLP contract")
+        if weights == "ema" and "actor_ema" not in payload:
+            raise ValueError("Missing requested EMA weights")
     if template is None:
-        template = DUAL_TEMPLATE if architecture in DUAL_ARCHS else TEMPLATE
+        # The old single template has a different split (-.34 vs -.275) and motion contract.
+        template = DUAL_TEMPLATE if single_region or architecture in DUAL_ARCHS else TEMPLATE
     source, deploy_path = template / "exported/policy.onnx", template / "params/deploy.yaml"
     if template == DUAL_TEMPLATE:
         source, deploy_path = template / "policy.onnx", template / "deploy.yaml"
@@ -155,7 +204,7 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
         raise SystemExit(f"template {template}: deploy.yaml does not belong to its policy.onnx")
     model = onnx.load(str(source))
     meta = {p.key: p.value for p in model.metadata_props}
-    causal = architecture == CAUSAL_ARCH
+    causal = architecture in CAUSAL_ARCHS
     if meta.get("supermimic_actor_architecture", "single") != ("dual_body_mlp_v1" if causal else architecture):
         raise SystemExit("template and checkpoint actor architectures differ")
     check_contract(meta, config, REPO / "hope_training/whole_body_tracking")
@@ -166,7 +215,11 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
     actor = Actor(int(config["frames"]), tuple(config["actor_hidden"]), active, architecture=architecture)
     actor.load_state_dict(payload[key])
     actor.eval()
-    if causal:
+    if single_region:
+        if not torch.equal(actor.active, active):
+            raise ValueError("Invalid passive joint mask")
+        single_region_graph(model, actor.state_dict())
+    elif architecture == CAUSAL_ARCH:
         extend_lower_goal(model, actor.state_dict())
     replace_actor(model, actor.state_dict())
     masked = config["task"].get("v13_mask_actor_radius", False)
@@ -189,8 +242,8 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
 
     stream = config["task"].get("planner_replay_probability", 0) > 0
     stream = stream or causal
-    if stream and architecture not in DUAL_ARCHS:
-        raise SystemExit("FT48 replay deployment requires the dual-body actor")
+    if stream and architecture not in DUAL_ARCHS and not single_region:
+        raise SystemExit("Unsupported FT48 replay actor")
     if stream or "supermimic_planner_stream" in meta:
         updated = {p.key: p.value for p in model.metadata_props}
         updated["supermimic_planner_stream"] = "1" if stream else "0"
@@ -245,15 +298,18 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                         for name in ("ft48_v13_teacher_mode","ft48_v13_teacher_sha256","ft48_v13_grip","ft48_v13_tracking","ft48_v13_center"):
                             updated.pop(name,None)
                         updated.update(supervision_metadata(task))
-                        for key in ("ft48_v13_region", "ft48_v13_samples", "ft48_v13_risk",
+                        for key in ("ft48_v13_region", "ft48_v13_samples", "ft48_v13_risk", "ft48_v13_cells",
                                     "ft48_v13_index", "ft48_v13_route", "ft48_v13_leads_ms"):
                             updated.pop(key, None)
+                        for k in list(updated):
+                            if k.startswith('ft48_v13_right_') or k == 'ft48_v13_b':
+                                del updated[k]
                         updated.pop("ft48_v13_actor_radius", None)
                         if task.get("v13_region_sha256"):
                             updated["ft48_v13_actor_radius"] = "masked" if masked else "raw"
-                            from supermimic_hope.core.ft48_region import ARCH, metadata
+                            from supermimic_hope.core.ft48_region import ARCH, SINGLE_ARCH, metadata
                             updated.update(metadata(task))
-                            updated["supermimic_actor_architecture"] = ARCH
+                            updated["supermimic_actor_architecture"] = SINGLE_ARCH if single_region else ARCH
                         elif task.get("v13_index"):
                             from supermimic_hope.core.ft48_v13 import metadata
                             updated.update(metadata(task["v13_index"],task["v12_bank"]))
@@ -309,6 +365,9 @@ def build(checkpoint: Path, output: Path, template: Path | None = None, weights:
                       hit_speed_scale_state_file="", flight_time_state_file="")
         (output / "planner").mkdir()
         (output / "planner/mixed_six.json").write_text(json.dumps(official, indent=2) + "\n")
+        if config["task"].get("v13_b_sha256"):
+            from supermimic_hope.core import ft48_b_profiles
+            ft48_b_profiles.write(output / "planner", official)
     (output / "params/deploy.yaml").write_text(yaml.safe_dump(deploy, sort_keys=False))
     x = np.random.default_rng(0).normal(size=(1, OBS * int(config["frames"]))).astype(np.float32)
     if masked:

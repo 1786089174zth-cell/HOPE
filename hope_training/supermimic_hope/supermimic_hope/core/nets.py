@@ -16,6 +16,8 @@ from .dynamics import RunningNorm, mlp
 OBS = 110
 ACT = 31
 CAUSAL_ARCH = "dual_body_mlp_causal_v2"
+SINGLE_CAUSAL_ARCH = "single_mlp_causal_v1"
+CAUSAL_ARCHS = (CAUSAL_ARCH, SINGLE_CAUSAL_ARCH)
 DUAL_ARCHS = ("dual_body_mlp_v1", CAUSAL_ARCH)
 
 
@@ -68,7 +70,9 @@ class Actor(nn.Module):
         if architecture in DUAL_ARCHS:
             self.net = DualBodyMLP(frames, hidden, architecture == CAUSAL_ARCH)
             mask[list(a3.PASSIVE)] = 0
-        elif architecture == "single":
+        elif architecture in ("single", SINGLE_CAUSAL_ARCH):
+            if architecture == SINGLE_CAUSAL_ARCH:
+                mask[list(a3.PASSIVE)] = 0
             self.net = _action_mlp(OBS * frames, hidden, ACT)
         else:
             raise ValueError(f"Unknown SuperMimic actor architecture: {architecture!r}")

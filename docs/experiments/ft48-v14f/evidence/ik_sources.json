@@ -1,0 +1,182 @@
+[
+  {
+    "page": "endpoint.md",
+    "file": "precise.py",
+    "region": [
+      19,
+      63
+    ],
+    "file_sha256": "4ae6023ad01057bc4fa6dc9505a144291d670adc2a94e1f38a8665ccf6cc92bf",
+    "snippet_sha256": "148dc05fa6e19575f82e00b1b8e404e18e6fe4c4c5008372a412a38cb5d58389"
+  },
+  {
+    "page": "endpoint.md",
+    "file": "precise.py",
+    "region": [
+      3,
+      18
+    ],
+    "file_sha256": "4ae6023ad01057bc4fa6dc9505a144291d670adc2a94e1f38a8665ccf6cc92bf",
+    "snippet_sha256": "a612f055b2120fa2ad05fc72426715d025ca0cc71ef45a7a14cc49ebd995eb9e"
+  },
+  {
+    "page": "endpoint.md",
+    "file": "solve.py",
+    "region": [
+      20,
+      25
+    ],
+    "file_sha256": "c059e4400ecc675184e91d0295e8408c2dafa19152ef1ab534a2d4d0e88cab86",
+    "snippet_sha256": "ff689a42e376ae1302bd606a02ae9318ee254e7f6ae4d3655aff68feb0717c49"
+  },
+  {
+    "page": "endpoint.md",
+    "file": "solve.py",
+    "region": [
+      59,
+      69
+    ],
+    "file_sha256": "c059e4400ecc675184e91d0295e8408c2dafa19152ef1ab534a2d4d0e88cab86",
+    "snippet_sha256": "a7dcecb292eca31e668f4b4dbe77942e27fbca9d6ea22caa63bcc9a110935879"
+  },
+  {
+    "page": "endpoint.md",
+    "file": "solve.py",
+    "region": [
+      70,
+      111
+    ],
+    "file_sha256": "c059e4400ecc675184e91d0295e8408c2dafa19152ef1ab534a2d4d0e88cab86",
+    "snippet_sha256": "270b57098177871ba4354921565032e86385280777c4247385e92c231a073402"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "adaptive.py",
+    "region": [
+      5,
+      45
+    ],
+    "file_sha256": "3b598a74030af29434432aaa0bc29bef10a85989fec9fa5861c77c7f37153fab",
+    "snippet_sha256": "5c764897982e029f4c4b642738562b8409b348a660e257cadb00bba4020173a1"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "bench.py",
+    "region": [
+      37,
+      43
+    ],
+    "file_sha256": "e663af64b4544bf70b26896c061e2026e92a7de939047e61a5b0695eddbded40",
+    "snippet_sha256": "3100e46a5fc9075a517fdc06f435eeb3652926f8f500ff83cad7aa55d82f7c35"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "bench.py",
+    "region": [
+      49,
+      57
+    ],
+    "file_sha256": "e663af64b4544bf70b26896c061e2026e92a7de939047e61a5b0695eddbded40",
+    "snippet_sha256": "36024a962f19b6e6b3243aac943a1b7d5ecbd24d318c2223eb6cf5ee030786e2"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "measure.py",
+    "region": [
+      11,
+      21
+    ],
+    "file_sha256": "44900fbb8b12045abdfc12fc5870d58bc7a1bdbd70fa30345b10833919a4fa3f",
+    "snippet_sha256": "0cec9afde0257b5bf4b30a74bbe1ca5a987d6a056c4b0e68d41b45720ff40a25"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "dynamic.py",
+    "region": [
+      15,
+      15
+    ],
+    "file_sha256": "6292d025f267ffd6a2ac8cb0c795543f49357278fd8e650549577a41036c87a0",
+    "snippet_sha256": "936e5f1057ff94a6c4d2da65fa50306d4fac8d93e778a175d5a7450765798039"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "dynamic.py",
+    "region": [
+      37,
+      49
+    ],
+    "file_sha256": "6292d025f267ffd6a2ac8cb0c795543f49357278fd8e650549577a41036c87a0",
+    "snippet_sha256": "d546d6ccc7aa056f4ac4b70015b2aae9a4199715daa2edb2ccb96ba13578286b"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "dynamic.py",
+    "region": [
+      23,
+      36
+    ],
+    "file_sha256": "6292d025f267ffd6a2ac8cb0c795543f49357278fd8e650549577a41036c87a0",
+    "snippet_sha256": "9a802d61228cbd7c820eee91a3b63fe3bd1337625918b3cb491b95dfe0105ca5"
+  },
+  {
+    "page": "dynamic.md",
+    "file": "dynamic.py",
+    "region": [
+      50,
+      91
+    ],
+    "file_sha256": "6292d025f267ffd6a2ac8cb0c795543f49357278fd8e650549577a41036c87a0",
+    "snippet_sha256": "7ffb4a7fae72225ed814e26deed343fe7094380f67def0c4dacbc4ace31082fa"
+  },
+  {
+    "page": "steps.md",
+    "file": "stance.py",
+    "region": [
+      6,
+      60
+    ],
+    "file_sha256": "337ea7a70af8b41d6821b2244f21485042491869c935f30e5143ee46aa85d3fb",
+    "snippet_sha256": "1562ebb03b62c2498216da9f60ecd621ca4e88b5dd6720950bba5eb0475d524f"
+  },
+  {
+    "page": "steps.md",
+    "file": "right.py",
+    "region": [
+      26,
+      62
+    ],
+    "file_sha256": "b1b4f9ffefe46d69a2daf41811ece78f49e1aa29e4528b8dae53c0125b715bf3",
+    "snippet_sha256": "9dddae8043eb2c9b6847ba0ba2f331d209351749da25a619f924068dd74d5ef4"
+  },
+  {
+    "page": "steps.md",
+    "file": "right.py",
+    "region": [
+      73,
+      92
+    ],
+    "file_sha256": "b1b4f9ffefe46d69a2daf41811ece78f49e1aa29e4528b8dae53c0125b715bf3",
+    "snippet_sha256": "e516158f66003541bd5d0b906b6c1c990cb5ef3577d1830f41259095ae4a10b1"
+  },
+  {
+    "page": "search.md",
+    "file": "reach.py",
+    "region": [
+      4,
+      9
+    ],
+    "file_sha256": "a890532750021bb7da21151e4cf8a0f7ae9b49301813000c025dfa2db91ed484",
+    "snippet_sha256": "98a8b302a4c037d38e016780a8ad33368b1377d1ab16c6f2af36e7d4e7889ddb"
+  },
+  {
+    "page": "search.md",
+    "file": "reach.py",
+    "region": [
+      10,
+      50
+    ],
+    "file_sha256": "a890532750021bb7da21151e4cf8a0f7ae9b49301813000c025dfa2db91ed484",
+    "snippet_sha256": "e23051a62c468a52f29052f8772178a8a630f82e8661e939184251ddec4f446a"
+  }
+]

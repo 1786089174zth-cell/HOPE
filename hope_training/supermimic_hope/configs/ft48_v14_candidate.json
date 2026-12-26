@@ -1,0 +1,16 @@
+{
+  "task": {
+    "v13_refit": "professor",
+    "v13_refit_sha256": "1e3c221ed4698b4ef74abfb6dcc4a035ed4ecefff69f1305b6e21bad651af530",
+    "v13_index": "8151bdc7f684b36844458542c74bc907ff01b199c035291c3a0eb840a7e321a1",
+    "v13_region_sha256": "9b8e8fb3b1105bc4ee9e6a8ff5ecac27ccc907aa8295d4775be1d44167c07482",
+    "v13_mask_actor_radius": true,
+    "v13_shadow_sha256": "7672f70a511a014668a459036e525e2136a02f652ae8a725f40b423093268246",
+    "v13_right_sha256": "c75c008bb3a6f3cf00956a1fb017696bd7ac3846558aa6d3ff6023b24bbad10e",
+    "v13_b_sha256": "9e662e250ceaaa8eaf2da36f6aec75f6606e6dc6c720aaa1edd374b0e3a2e2f6",
+    "v13_c_sha256": "804288558810db5b334c776ea5a2547c869a5f0738e5075292ac700c9789e10c",
+    "v13_c_recovery": true,
+    "v13_d_sha256": "eb96c2febaa7566f3f0f13ae494fcbda16e2064a6243ff5a874968b7046991fb",
+    "v14_sha256": "56754c7e7978b46b0765fa10868a3a4168ecadfedc258784d142b7124ea9e6bb"
+  }
+}

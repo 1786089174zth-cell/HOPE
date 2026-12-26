@@ -1,0 +1,11 @@
+{
+  "task": {
+    "v13_refit": "professor",
+    "v13_refit_sha256": "1e3c221ed4698b4ef74abfb6dcc4a035ed4ecefff69f1305b6e21bad651af530",
+    "v13_index": "8151bdc7f684b36844458542c74bc907ff01b199c035291c3a0eb840a7e321a1",
+    "v13_region_sha256": "9b8e8fb3b1105bc4ee9e6a8ff5ecac27ccc907aa8295d4775be1d44167c07482",
+    "v13_mask_actor_radius": true,
+    "v13_shadow_sha256": "b9c4b229540e159ee02816093b044080ea319a90fabee2559985ea614fccdf79",
+    "v13_whole_preview": true
+  }
+}

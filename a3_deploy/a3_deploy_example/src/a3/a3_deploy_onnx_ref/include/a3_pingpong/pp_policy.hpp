@@ -33,6 +33,7 @@
 // so it is unit-testable off-robot. The CommandFn signature matches
 // a3_deploy::CommandFn exactly (assignable without including the AimRT driver).
 #pragma once
+#include "a3_pingpong/pp_motor_b.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1400,6 +1401,8 @@ class PpPolicy {
       planner_current_producer_epoch_ = 0;
       planner_frozen_producer_epoch_ = 0;
       planner_frozen_flight_id_ = 0;
+      reviewed_last_strike_=-1.;
+      reviewed_new_flight_=true;
       natural_recovery_active_.store(false);
       planner_frozen_revision_id_ = 0;
       planner_schema22_cold_coverage_reported_producer_epoch_ = 0;
@@ -2572,6 +2575,16 @@ class PpPolicy {
       const bool smooth = onnx_.smooth_forehands();
       const double reserve = smooth ? .04 : 0.;
       const bool had_hand = causal_locked_;
+      const bool had_stroke = causal_style_code_ != 0;
+      if (active && onnx_.hand_router().reviewed()) {
+        const double now_s=double(tick_idx)*cfg_.dt;
+        if (reviewed_new_flight_) {
+          reviewed_ready_=now_s+1e-8>=reviewed_last_strike_+.60;
+          reviewed_new_flight_=false;
+        }
+        if (std::isfinite(accepted_actor_tts) && accepted_actor_tts>0.)
+          reviewed_last_strike_=now_s+accepted_actor_tts;
+      }
       const bool early = adaptive && !onnx_.reachable() && tg.time_to_strike > .60 + 1e-8;
       const bool urgent = adaptive && !smooth && tg.time_to_strike <= .30 + 1e-8;
       if (active && !causal_locked_ && (smooth || !early)) {
@@ -2607,7 +2620,17 @@ class PpPolicy {
       obs[76] = active && !onnx_.mask_actor_radius() ? causal_radius_ : 0.0;
       obs[81] = (early && !causal_locked_) ? 0 : onnx_.stroke_observation(active, causal_locked_, causal_last_sign_,
                                          causal_style_code_, causal_candidate_style_);
-      if (active && causal_locked_ && onnx_.hand_router().enabled()) {
+      if (active && causal_locked_ && onnx_.plane_b() && reviewed_ready_ && causal_pose_==0) {
+        // The wire keeps its original support sign. Use the first accepted locks only.
+        const auto& v=planner_frozen_vel_w_;
+        const double packet[]={planner_frozen_pos_w_.x()-station_session_origin_w_.x(),
+          planner_frozen_pos_w_.y()-station_session_origin_w_.y(),planner_frozen_pos_w_.z(),
+          v.x(),v.y(),v.z(),accepted_actor_tts,causal_radius_,double(causal_last_sign_)};
+        const int out=motor_b_.update(onnx_.hand_router(),packet,true,reviewed_ready_,causal_pose_,
+                                      active,causal_locked_,causal_style_code_!=0,causal_style_code_,onnx_.low_drive());
+        if (out) obs[81]=out;
+        motor_style_=motor_b_.latch.code;
+      } else if (active && causal_locked_ && onnx_.hand_router().enabled()) {
         if (!had_hand) {
           const auto& router=onnx_.hand_router();
           const double y=planner_frozen_pos_w_.y()-station_session_origin_w_.y();
@@ -2620,6 +2643,15 @@ class PpPolicy {
                             accepted_actor_tts,causal_pose_,causal_last_sign_);
           std::fprintf(stderr,"[pp motor route] flight=%llu receiver=%d override=%d tts=%.4f\n",
               static_cast<unsigned long long>(planner_frozen_flight_id_),causal_last_sign_,motor_style_,accepted_actor_tts);
+        }
+        if (!had_stroke && causal_style_code_ && onnx_.hand_router().reviewed()) {
+          const auto& v=planner_frozen_vel_w_;
+          const int code=onnx_.hand_router().reviewed_motor(
+              planner_frozen_pos_w_.x()-station_session_origin_w_.x(),
+              planner_frozen_pos_w_.y()-station_session_origin_w_.y(),planner_frozen_pos_w_.z(),
+              v.x(),v.y(),v.z(),accepted_actor_tts,causal_pose_,causal_last_sign_,causal_radius_,true,
+              motor_style_ ? motor_style_ : causal_style_code_,reviewed_ready_);
+          if (code) motor_style_=code;
         }
         if (motor_style_) obs[81] = causal_style_code_ ? motor_style_ : (motor_style_%2 ? -7 : -8);
       }
@@ -4410,6 +4442,8 @@ class PpPolicy {
       causal_candidate_style_ = 0;
       causal_style_code_ = 0;
       motor_style_ = 0;
+      motor_b_.latch.reset();
+      reviewed_new_flight_ = true;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, candidate.flight_id,
                     candidate.revision_id, candidate.producer_wall_s, candidate.strike_time);
@@ -5752,6 +5786,8 @@ class PpPolicy {
       causal_candidate_style_ = 0;
       causal_style_code_ = 0;
       motor_style_ = 0;
+      motor_b_.latch.reset();
+      reviewed_new_flight_ = true;
       causal_last_sign_ = 0;
       CausalPacket_(pos_w.y() - station_session_origin_w_.y(), planner_actor_tts0_, snap.cmd.flight_id,
                     snap.cmd.revision_id, snap.cmd.producer_wall_s, snap.cmd.strike_time, snap.invalid_after);
@@ -6061,7 +6097,10 @@ class PpPolicy {
   std::uint64_t planner_stream_revisions_ = 0;
   double causal_radius_ = 0.;
   int causal_clear_count_ = 0, causal_last_sign_ = 0;
+  MotorB motor_b_;
   int motor_style_ = 0;
+  bool reviewed_new_flight_=true, reviewed_ready_=false;
+  double reviewed_last_strike_=-1.;
   int causal_style_code_ = 0, causal_candidate_style_ = 0, causal_style_clear_count_ = 0;
   StrokeVote stroke_vote_{};
   std::array<int, 5> causal_probes_{};

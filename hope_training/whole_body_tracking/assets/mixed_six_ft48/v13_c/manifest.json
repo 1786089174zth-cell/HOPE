@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "parent": "9e662e250ceaaa8eaf2da36f6aec75f6606e6dc6c720aaa1edd374b0e3a2e2f6",
+  "n_short": 3222,
+  "n_long": 127374,
+  "catalogue": 466876,
+  "files": {
+    "bridge.npz": "bfdfaa05d833f4a76ac93577b77f5cfb530adf908de4d14a3ec49001c4e37946",
+    "clips.npz": "3860f137b36d73c7baaf5f662892608ab96d09897ec72642b7b56975262af272",
+    "compact.npz": "f5d08acf6548029666c16889bacb802ee8654cfd49a3a813c0d61e0dc407c1ba"
+  }
+}

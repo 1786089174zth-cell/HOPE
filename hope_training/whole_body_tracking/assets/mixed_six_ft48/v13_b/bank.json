@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "cut": 110,
+  "n": 466876,
+  "body": 1420,
+  "tail": 2,
+  "swing": 32310982,
+  "files": {
+    "index.npz": "683d29d5e5e52830736175b2e793380c54f33db4714b5dcf278f20733052f900",
+    "body.f32": "4b822ca0e00179d4cf059d9f27fd572f8cf9c32f10d0cde9aa81749e476d9ce0",
+    "swing.f32": "8f68dcb8a68acc222d73d2f6fbd07f6a7f5686b730965afe3cf2332713208322",
+    "end.f32": "5db22126ea87da2fa6e8065efb5c0f7d45f5bf7699597ab80a625fad2ed75265"
+  },
+  "source": "56b7c4019fcc9cae59b8866ab2a1a4a9f45dbe69ed7529b87445037b1d178f8e",
+  "reviewed": 2867
+}

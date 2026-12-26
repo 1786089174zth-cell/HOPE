@@ -1,0 +1,209 @@
+{
+  "schema": 2,
+  "parent": "56754c7e7978b46b0765fa10868a3a4168ecadfedc258784d142b7124ea9e6bb",
+  "split": "train",
+  "n": 32832,
+  "fixed_population": 212799,
+  "fixed_coverage": 199076,
+  "fixed_added": 11861,
+  "stream_added": 5810,
+  "fixed_updated": 3941,
+  "stream_updated": 11220,
+  "perfect": 13545,
+  "tested": [
+    11676,
+    21758
+  ],
+  "low_rechecked": 2063,
+  "low_admitted": 48,
+  "preview": false,
+  "files": {
+    "index.npz": "572097207fca2ba71e2fb87a4fe35f09baa2344a21e1b8abf9e12300a3616255",
+    "poses.f32": "22a4651c90171119a7aff5fece898f14dc922887843aed0a3fda2120e6253480",
+    "evidence.npz": "b0a96c4ab2de79f763410d0f5a6a55850a575bbc03b64e1d2fffa27ea6016de0"
+  },
+  "phase2": {
+    "review_perfect": [
+      19975,
+      301
+    ],
+    "review_rest": [
+      14715,
+      76
+    ],
+    "expand_refill": [
+      21211,
+      483
+    ],
+    "expand_priority": [
+      24953,
+      1391
+    ],
+    "expand_other": [
+      40356,
+      870
+    ],
+    "gait_steps": [
+      4775,
+      1
+    ],
+    "tiny_clock": [
+      31,
+      0
+    ],
+    "rescue_refill": [
+      21211,
+      342
+    ],
+    "rescue_priority": [
+      24953,
+      1618
+    ],
+    "rescue_other": [
+      40356,
+      466
+    ],
+    "rerate_perfect": [
+      19975,
+      2374
+    ],
+    "rerate_rest": [
+      14715,
+      214
+    ],
+    "floor_refill": [
+      21211,
+      153
+    ],
+    "follow_refill": [
+      21211,
+      321
+    ]
+  },
+  "history_retested": 953,
+  "prior_digest": "094ed7961fa7320b1a83264898137534d17483f6b9de108e29dd188506338fe7",
+  "stream_population": 305319,
+  "stream_coverage": 296898,
+  "phase3": {
+    "cases": 23119,
+    "retested": 1185,
+    "accepted": 1065,
+    "seen_losses": 3117,
+    "accepted_history_losses": 953,
+    "all_perfect": 172,
+    "by_action": {
+      "1": 297,
+      "2": 451,
+      "3": 39,
+      "4": 3,
+      "5": 47,
+      "6": 228
+    },
+    "unavailable_short": 31
+  },
+  "stream_supplement": {
+    "count": 870,
+    "perfect": 92,
+    "gaits": 0,
+    "checks": {
+      "cert": {
+        "screened": 12875,
+        "candidate_cap": 309000,
+        "two_rounds": 864,
+        "passed": 771
+      },
+      "重点复查": {
+        "screened": 483,
+        "candidate_cap": 100188,
+        "two_rounds": 116,
+        "passed": 99
+      }
+    },
+    "total": 305319,
+    "covered": 292797,
+    "uncovered": 12522,
+    "unlocked": 3,
+    "too_short": 514,
+    "by_group": {
+      "中高度快球": 368,
+      "高快球": 134,
+      "低球": 296,
+      "普通球": 72
+    },
+    "by_action": {
+      "1": 350,
+      "2": 210,
+      "3": 51,
+      "4": 0,
+      "5": 46,
+      "6": 213
+    }
+  },
+  "slots_supplement": {
+    "clock8": 0,
+    "scanned": 34059,
+    "total_missing": 34607,
+    "added": 10051,
+    "fixed": 6015,
+    "stream": 4036,
+    "perfect": 517,
+    "by_action": {
+      "1": 1124,
+      "2": 5765,
+      "3": 415,
+      "4": 0,
+      "5": 454,
+      "6": 2293
+    },
+    "unfilled": 24556,
+    "includes_unfinished": false
+  },
+  "sealed_rows": 30420,
+  "public_rules": "home-47-35-30-lowdrive-v2",
+  "recheck": {
+    "fixed": {
+      "added": 1360,
+      "lowdrive": 54,
+      "at_50mm": 237,
+      "at_40mm": 1123
+    },
+    "stream": {
+      "added": 43,
+      "lowdrive": 0,
+      "at_50mm": 18,
+      "at_40mm": 25
+    }
+  },
+  "previous_manifest": "9d1a548d9e1db752d702b9a8275b65860080144181bbe2c45ca2a4aed347232c",
+  "previous_n": 32505,
+  "recheck_next": {
+    "added": 327,
+    "fixed": 321,
+    "stream": 6,
+    "seeds": [
+      4004513,
+      7213127,
+      21980597,
+      7832021,
+      3709211,
+      43071317,
+      63257141
+    ],
+    "at_50mm": 4
+  },
+  "prior_recheck": {
+    "added": 682,
+    "fixed": 666,
+    "stream": 16,
+    "seeds": [
+      4004513,
+      7213127,
+      21980597,
+      7832021,
+      3709211,
+      43071317,
+      63257141
+    ],
+    "at_50mm": 19
+  }
+}

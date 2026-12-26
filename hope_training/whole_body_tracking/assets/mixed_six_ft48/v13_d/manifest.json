@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "parent": "804288558810db5b334c776ea5a2547c869a5f0738e5075292ac700c9789e10c",
+  "bank": "c22a3bed7e6e09f21930ccb21d003ed1b6849065f7333babefd66d5c4c39ccc3",
+  "original": 302069,
+  "new": 3230,
+  "late": 8177,
+  "cell_cap": 3.98,
+  "natural": 0.35,
+  "files": {
+    "launches.npz": "d3ad5e7c04a1ac3ac5b817546bf938ce5a42cad29f735de40d4aebab90336cda",
+    "index.npz": "7a72284a1bfaa9c60f86530c4ea1bd00697c7a4589125adb0edd34643c9412f4",
+    "poses.f32": "8a346afa1be9bf2a01981942e27efc94f0ea49d16f0b3bb98defa80a6d5b912c"
+  }
+}
